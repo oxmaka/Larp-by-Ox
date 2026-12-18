@@ -1,0 +1,9 @@
+# Preserve the published bytes and upstream line endings across platforms.
+* -text
+*.png binary
+*.ico binary
+*.ttf binary
+*.lib binary
+*.dxil binary
+*.rootsig binary
+*.bin binary
