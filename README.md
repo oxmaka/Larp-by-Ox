@@ -6,13 +6,13 @@ Larp by Ox est une version de [larp-more-better 0.6.3](Moteur/README.md) adapté
 
 Le moteur V11 a été essayé sur Shadow Power avec une **RTX A4500 de 20 Go** et **28 Go de RAM**. Les autres utilisateurs de NVIDIA RTX sont invités à tester la build. La compatibilité avec chaque carte, le mode ×3 et les performances sur d’autres PC restent à confirmer.
 
-**[Télécharger la V11 pour Windows x64](#installation)** · [Notes de version complètes](docs/NOTES-V11.md) · [Signaler un problème](#retours)
+**[Télécharger la V11 pour Windows x64](https://github.com/oxmaka/Larp-by-Ox/releases/download/v11.0.0/Larp-by-Ox-V11-Win64.zip)** · [Page de la release](https://github.com/oxmaka/Larp-by-Ox/releases/tag/v11.0.0) · [Notes de version](docs/NOTES-V11.md) · [Signaler un problème](https://github.com/oxmaka/Larp-by-Ox/issues/new/choose)
 
 ![Aperçu du lanceur Larp by Ox V11 et des choix de génération DLSS](docs/apercu-lanceur.png)
 
 ## Installation
 
-1. Dans **Releases**, ouvrez **Larp by Ox V11** et téléchargez **Larp-by-Ox-V11-Win64.zip** dans la liste des fichiers. Les archives « Source code » sont destinées au développement.
+1. Dans **Releases**, ouvrez [Larp by Ox V11](https://github.com/oxmaka/Larp-by-Ox/releases/tag/v11.0.0) et téléchargez **Larp-by-Ox-V11-Win64.zip** dans la liste des fichiers. Les archives « Source code » sont destinées au développement.
 2. Choisissez **Extraire tout** dans Windows. Gardez le dossier extrait à part de votre jeu.
 3. Lancez **Larp by Ox.exe** et cliquez sur **Parcourir**. Choisissez le dossier contenant `MicrosoftGame.config` et l’exécutable de votre jeu.
 4. Commencez par **DLSS ×2**, puis **Jouer en ×2**. Le lanceur mémorise le dossier et vérifie les composants. Terminez l’installation de Microsoft Visual C++ x64 si sa fenêtre s’ouvre.
