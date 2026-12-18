@@ -1,0 +1,142 @@
+﻿[
+  {
+    "folder": "D3D12",
+    "label": "Microsoft Direct3D 12 Agility SDK 1.620.2",
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.620.2/microsoft.direct3d.d3d12.1.620.2.nupkg",
+    "archiveHash": "70489669C2BBEAF318B62D72B0AC3E753D521387BFC848C9763791C4E920BFCC",
+    "files": [
+      {
+        "name": "D3D12Core.dll",
+        "hash": "70A6D47D335B4A15180544C01A35B84474522A369DC582D85FE057313A3AEAA0",
+        "source": "build/native/bin/x64/D3D12Core.dll"
+      },
+      {
+        "name": "LICENSE.txt",
+        "hash": "C30B054818F141F016901BBB6260069BED3BDB0EE30BBAD52F389258EC1A50AF",
+        "source": "LICENSE.txt"
+      },
+      {
+        "name": "LICENSE-CODE.txt",
+        "hash": "903DF5512F7D02609FED0C780A9B704F5A3EEB6E4D84EBE42A29845C81899A3C",
+        "source": "LICENSE-CODE.txt"
+      }
+    ],
+    "dest": "D3D12",
+    "signer": "Microsoft Corporation"
+  },
+  {
+    "folder": "SDL3",
+    "label": "SDL3 3.4.20",
+    "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip",
+    "archiveHash": "368BED8B24E44AD9EA372990814F2343FCFB9E468ABB7F8F4A3BC146C7304752",
+    "files": [
+      {
+        "name": "SDL3.dll",
+        "hash": "66844F10251CC1C10619ED5D8E4E3224F564900EE6D69BA87D63DE782ADDAE40",
+        "source": "SDL3.dll"
+      },
+      {
+        "name": "sdl3-license.txt",
+        "hash": "1C040B8271B37E5076359F8FD54240E371114112924D2DF81EF87C7D6A1DFDFD",
+        "source": "LICENSE.txt"
+      }
+    ],
+    "dest": ".",
+    "signer": ""
+  },
+  {
+    "folder": "dlss",
+    "label": "NVIDIA DLSS 310.9.16",
+    "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689",
+    "archiveHash": null,
+    "files": [
+      {
+        "name": "nvngx_dlss.dll",
+        "hash": "D00B5B0AB29C3CA101B70C3A5ECB3A01B7EF33766A3383A28A18623083E6123E",
+        "source": "lib/Windows_x86_64/rel/nvngx_dlss.dll"
+      },
+      {
+        "name": "LICENSE.txt",
+        "hash": "D4216E39EBEF5F9B50A6712EBB37BEEB5379862A67733A9999C651F21592AAF0",
+        "source": "LICENSE.txt"
+      }
+    ],
+    "dest": "dlss",
+    "signer": "NVIDIA Corporation"
+  },
+  {
+    "folder": "streamline",
+    "label": "NVIDIA Streamline 2.14.16",
+    "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+    "archiveHash": "32041E51DB0CAB709A271B72A352281B690C2ABBD669A827809401A5DD23956B",
+    "files": [
+      {
+        "name": "sl.interposer.dll",
+        "hash": "B1D7395AEBD7B9722841D64DCF7433680020B6A8E421F851C16D5BA0C2182EDF",
+        "source": "bin/x64/sl.interposer.dll"
+      },
+      {
+        "name": "sl.common.dll",
+        "hash": "38EEA3B4209AFC455636EA372B5933D65FCC13BECEC6C84D101DCFC4D8648F75",
+        "source": "bin/x64/sl.common.dll"
+      },
+      {
+        "name": "sl.dlss_g.dll",
+        "hash": "3ED9538DF724993BEA8A050195A6A78B9C8C8A566D5B05ADE477AAB3C390E90F",
+        "source": "bin/x64/sl.dlss_g.dll"
+      },
+      {
+        "name": "sl.reflex.dll",
+        "hash": "443577E869352436FF7EC8F4D9C90418D3E95368436CE219261E0F4F07A38122",
+        "source": "bin/x64/sl.reflex.dll"
+      },
+      {
+        "name": "sl.pcl.dll",
+        "hash": "5698C38E722318681F215C9FE68E45B9BEDD51378ACC699D8EEE26E961E57770",
+        "source": "bin/x64/sl.pcl.dll"
+      },
+      {
+        "name": "nvngx_dlssg.dll",
+        "hash": "8D59D49B36410DD6B62FEF2503A5871D347415BD85D943FA0848563A95DD50C7",
+        "source": "bin/x64/nvngx_dlssg.dll"
+      },
+      {
+        "name": "license.txt",
+        "hash": "7B6F23E7D6F3AD6292F9308D2B42CDC3D82AE4E9B2ABB55F230279D83BEDD43D",
+        "source": "license.txt"
+      },
+      {
+        "name": "3rd-party-licenses.md",
+        "hash": "CB251639994465F31D2178C16ACEDF1FF4F9CEF1C370A09782ED36D4C86C1DCA",
+        "source": "3rd-party-licenses.md"
+      },
+      {
+        "name": "nvngx_dlss.license.txt",
+        "hash": "3027F23CA5A46DD9CB8183FBD522983A86F64D7DAAC5982912BF9F214671F294",
+        "source": "bin/x64/nvngx_dlss.license.txt"
+      },
+      {
+        "name": "reflex.license.txt",
+        "hash": "EBF83C07FB3B2939908C3795D887AFDE3161C89A28BA391724EFC784CE1BDABE",
+        "source": "bin/x64/reflex.license.txt"
+      }
+    ],
+    "dest": "streamline",
+    "signer": "NVIDIA Corporation"
+  },
+  {
+    "folder": "mfg",
+    "label": "Universal MFG-Unlocker 1.7.3 (dashdogy/MFG-Unlocker)",
+    "url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip",
+    "archiveHash": "004A22747FD00AA0EA906B5D9A6F2F7EF35578631B7F3849DA73CBA811CD1222",
+    "files": [
+      {
+        "name": "MFGUnlocker.dll",
+        "hash": "AE31D1D40AD47C017E7A61C94B40EE828475EBC544BF4A84711C70B7FA46DB7C",
+        "source": "MFGUnlocker.dll"
+      }
+    ],
+    "dest": "mfg",
+    "signer": ""
+  }
+]

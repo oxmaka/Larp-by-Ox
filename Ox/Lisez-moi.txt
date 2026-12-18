@@ -1,0 +1,77 @@
+﻿Larp by Ox   /   V11                              Windows 64 bits · 1080p
+========================================================================
+
+LARP V11 est inclus. Aucune ancienne installation de LARP ou de Vodka
+n’est nécessaire. Il te faut ton propre jeu et une connexion Internet
+pour récupérer les composants manquants à la première utilisation.
+
+PREMIÈRE PARTIE
+
+1. Dans l’Explorateur Windows, clique sur « Extraire tout ». Garde le
+   contenu du dossier « Larp by Ox » ensemble, à part du jeu.
+2. Ouvre « Larp by Ox.exe ». Le lanceur et le moteur sont déjà compilés.
+3. Clique sur « Parcourir » et choisis le dossier de ton jeu qui contient
+   MicrosoftGame.config et l’exécutable. Tu peux aussi coller son chemin
+   ou déposer le dossier dans le champ. Ce choix sera mémorisé.
+4. Commence par « DLSS ×2 », puis clique sur « Jouer en ×2 ».
+   Pour essayer le ×3, ferme le jeu, sélectionne « DLSS ×3 » et relance.
+
+Au premier démarrage, laisse le lanceur télécharger les composants
+manquants et préparer le cache. Si Microsoft Visual C++ x64 ouvre une
+fenêtre, termine son installation. Un redémarrage peut être demandé.
+
+Pour préparer les shaders avant de jouer, clique sur « Préparer les
+shaders » et attends le message de fin. Cette étape facultative construit
+les pipelines déjà connus. Le moteur peut encore en compiler au fil du jeu.
+Le premier démarrage peut donc être plus long que les suivants.
+
+
+COMPATIBILITÉ
+
+• Windows 10 ou 11 x64 avec DirectX 12, Windows PowerShell 5.1 et
+  .NET Framework 4.7.2 ou ultérieur. Processeur x86-64-v3 avec AVX2.
+  Profil conçu pour NVIDIA RTX avec un pilote compatible.
+• La V11 vise une sortie 1920 × 1080, avec textures complètes, DLSS
+  et un plafond de 30 images de base par seconde. Le ×2 demande une
+  image supplémentaire par image de base. Le ×3 en demande deux.
+  Le débit réel dépend du matériel, du pilote et de la scène.
+• L’option de compatibilité reprend le module tiers MFG Unlocker 1.7.3
+  de dashdogy. Le lanceur demande ton accord au premier téléchargement
+  de ce module. Décoche la case pour demander le mode natif uniquement.
+  Le ×3 est expérimental. En cas de saccades, repasse en ×2.
+• Prévois une connexion Internet au premier lancement. Compte environ
+  380 Mo de téléchargements pour tous les modules, plus Visual C++ si
+  nécessaire. Garde de l’espace libre pour le cache, qui grossit en jeu.
+  Les versions et empreintes des modules figurent dans
+  Programme\Composants.json. Le lanceur n’est pas signé numériquement.
+• Aucun jeu, compte, shader compilé sur un autre PC ou fichier de
+  sauvegarde n’est fourni. Utilise tes propres fichiers de jeu.
+
+
+JOURNAUX ET DONNÉES
+
+Après avoir quitté le jeu, attends le bilan puis clique sur « Exporter
+le diagnostic ». Choisis où enregistrer le ZIP et partage-le avec Ox
+si tu le souhaites. Pour une mesure de fluidité, essaie de jouer plus
+de trois minutes et précise à quel moment tu as constaté le problème.
+
+Le ZIP contient un résumé technique et, si disponible, les mesures du
+moteur. Il exclut les journaux bruts, tes sauvegardes et le chemin du
+jeu. Aucun diagnostic n’est envoyé automatiquement. Tu peux ouvrir
+le ZIP pour vérifier son contenu avant de l’envoyer.
+
+« Dossier local » ouvre %LOCALAPPDATA%\Larp by Ox\V11
+    data          Sauvegardes et réglages de cette installation
+    Diagnostics   Bilans ZIP des sessions
+    logs          Journaux bruts à garder privés
+    bin           Copie du moteur et composants téléchargés
+
+L’ancien dossier de sauvegardes LARP n’est pas importé automatiquement.
+Le moteur peut réutiliser le cache LARP de ce compte Windows dans
+%LOCALAPPDATA%\larp-epoch3-frontier\cache-v06 ou son cache local.
+
+Si une vérification échoue, vérifie la connexion et relance. Si le
+message vise un fichier du programme, extrais le ZIP original dans un
+nouveau dossier. Pour partager cette version, envoie le ZIP original.
+
+Sources, licences et instructions de recompilation dans « Sources ».

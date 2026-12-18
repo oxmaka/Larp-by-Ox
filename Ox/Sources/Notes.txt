@@ -1,0 +1,75 @@
+﻿Larp by Ox • V11 • Édition Windows x64 du 18 décembre 2026
+
+Le moteur est la compilation Windows de la V11 basée sur larp-more-better
+0.6.3. Son empreinte SHA-256 est indiquée dans SHA256SUMS.txt. Cette
+édition reprend les réglages 1080p du profil Fluide et du test Triple.
+Les améliorations de cette distribution portent sur le démarrage,
+l’installation locale des composants, la sélection du multiplicateur,
+la préparation du cache et l’export local du bilan.
+
+Le moteur et les scripts LARP amont conservent leurs mentions et leurs
+licences, notamment GNU GPL version 3 ou ultérieure. Le code du lanceur
+Ox et les scripts ajoutés sont publiés sous GPL-3.0-or-later, sans garantie.
+Le texte de la licence figure dans Licence-GPL-3.txt. Les composants tiers
+gardent leurs propres licences. Les noms de produits appartiennent à leurs
+éditeurs respectifs. Cette édition indépendante n’inclut aucun jeu.
+
+CONTENU POUR LES DÉVELOPPEURS
+
+Moteur-V11.zip contient le projet Rust complet de la V11, ses dépendances
+intégrées, les versions verrouillées dans Cargo.lock et les modifications
+par rapport au code 0.6.3 dans modifications.patch. Le correctif est déjà
+appliqué dans le dossier Moteur. Le sous-dossier packaging y contient les
+outils amont. Pour cette édition, le lanceur actif est celui de Lanceur.
+
+Lanceur contient les sources C# du lanceur Windows, l’icône, le manifeste
+et la table des empreintes. Programme contient les sources PowerShell et
+les fichiers de configuration utilisés tels quels par le lanceur. La liste
+des composants vérifiés est dans Programme\Composants.json.
+
+RECONSTRUIRE SUR WINDOWS, FACULTATIF
+
+Ferme le lanceur. Dans Windows PowerShell x64, place-toi dans ce dossier
+Sources, puis exécute la commande adaptée à ton besoin. Le script crée
+une copie indépendante dans un nouveau dossier. Il affiche son chemin
+à la fin et conserve la distribution d’origine. Utilise un chemin court.
+
+Pour le seul lanceur, avec le compilateur C# 5 du .NET Framework 4.7.2+
+    .\Reconstruire.ps1 -Sortie C:\OxDev
+
+Pour le moteur et le lanceur, installe d’abord Rust stable MSVC x64, les
+outils de développement C++ de Visual Studio avec MSVC x64 et un SDK
+Windows récent. Ouvre un terminal de développement x64. Cargo télécharge
+les dépendances absentes. Prévois assez de place pour la compilation.
+    .\Reconstruire.ps1 -AvecMoteur -Sortie C:\OxBuild
+
+Si tu modifies le moteur, replace le dossier Moteur modifié et les
+informations sur tes modifications dans Moteur-V11.zip avant la commande.
+Le script reconstruit alors le binaire, met à jour son empreinte dans
+Session.ps1, régénère Integrity.cs et compile le lanceur. Les empreintes
+varient selon les chemins, les versions des outils et les modifications.
+Le lanceur fourni a été construit avec Roslyn, le profil .NET Framework
+4.7.2, C# 5 et la cible Windows GUI x64 en mode optimisé.
+
+COMPOSANTS TIERS
+
+Le fichier Notices-amont.txt reproduit les mentions de l’édition amont.
+La liste de son contenu décrit la distribution amont. Dans Larp by Ox,
+les DLL et les installateurs suivants sont récupérés à la demande.
+
+• SDL 3.4.20  https://github.com/libsdl-org/SDL
+• Agility SDK 1.620.2  https://www.nuget.org/packages/Microsoft.Direct3D.D3D12
+• Visual C++ x64  https://aka.ms/vc14/vc_redist.x64.exe
+• DLSS 310.9.16  https://github.com/NVIDIA/DLSS
+• Streamline 2.14.16  https://github.com/NVIDIA-RTX/Streamline
+• MFG Unlocker 1.7.3, en option  https://github.com/dashdogy/MFG-Unlocker
+
+Les versions et empreintes des modules reprennent le manifeste utilisé
+pour la V11 et des références du script get-runtimes de Vodka 0.7.7.
+Visual C++ utilise le lien Microsoft mis à jour par l’éditeur. Le script
+vérifie la signature de Microsoft et le nom du produit avant de lancer
+l’installateur. Les composants épinglés ont une empreinte SHA-256. Les
+nouvelles DLL Microsoft et NVIDIA sont aussi vérifiées par Windows.
+
+Les notices de libopus 1.5.2 et libdeflate 1.27 sont jointes. Les mentions
+des autres bibliothèques et polices sont conservées dans les sources.
