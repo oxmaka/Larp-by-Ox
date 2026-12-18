@@ -175,6 +175,19 @@ pub struct Title {
 /// counts there is not in.
 pub const STREAMING_PAUSE: u8 = 1 << 1;
 
+impl Title {
+    fn pause_reasons(&self) -> Option<u8> {
+        // SAFETY: same pause byte as Locked::streaming_pause. Installed only
+        // for the mapped, known image. No pointer outlives the game's tick.
+        (self.pause != 0).then(|| unsafe { (self.pause as *const u8).read_volatile() })
+    }
+}
+
+/// Read-only snapshot for an in-game tick, independent of the loan policy.
+pub fn shadow_pause_reasons() -> Option<u8> {
+    TITLE.get()?.pause_reasons()
+}
+
 /// The least a loan raises the budget by past what its hand-out needs: room
 /// for the next hand-outs of the same wait, and for the title's own
 /// reservations from the pool (its jobs' pages, which it refuses itself at
@@ -619,7 +632,7 @@ impl Locked {
         // under the title's own lock of its pause requests: a read without
         // it sees the byte before or after a change, either of which is a
         // state the title was in.
-        self.0.pause != 0 && unsafe { (self.0.pause as *const u8).read_volatile() } & STREAMING_PAUSE != 0
+        self.0.pause_reasons().is_some_and(|r| r & STREAMING_PAUSE != 0)
     }
 
     /// A hand-out of `asked` bytes does not fit under the budget as the
@@ -1843,6 +1856,9 @@ fn add(i: usize, n: u64) {
 /// A hand-out of `bytes` refused for the reason `i` ([`REFUSED_BUDGET`] or
 /// [`REFUSED_ROOM`]): counted, and its bytes summed.
 fn refuse(i: usize, bytes: u64) {
+    if larp_core::shadow_pc::watching() {
+        larp_core::shadow_pc::stream::refused(i == REFUSED_BUDGET);
+    }
     add(i, 1);
     add(if i == REFUSED_BUDGET { REFUSED_BUDGET_BYTES } else { REFUSED_ROOM_BYTES }, bytes);
 }

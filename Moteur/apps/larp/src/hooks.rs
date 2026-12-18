@@ -1490,7 +1490,7 @@ extern "system" fn sysdep_worker_wait(slot: usize) {
     }
     unsafe {
         let awake = &*((slot + 0x10) as *const std::sync::atomic::AtomicU32);
-        for _ in 0..crate::thread_policy::sysdep_spin_iters() {
+        for _ in 0..larp_core::shadow_pc::spin_budget(crate::thread_policy::sysdep_spin_iters(), 32) {
             if awake.load(Ordering::Acquire) != 0 {
                 return;
             }
@@ -1563,6 +1563,14 @@ extern "system" fn ingame_ticking(state: usize) -> usize {
     larp_hle::reflex::tick_begin();
     let result = original(state);
     larp_hle::reflex::tick_end();
+    if larp_core::shadow_pc::watching() {
+        larp_core::shadow_pc::stream::tick(
+            larp_gpu::pager::shadow_pause_reasons(),
+            larp_gpu::pager::STREAMING_PAUSE,
+            larp_hle::mousehook::shadow_menu(),
+        );
+    }
+    larp_core::shadow_pc::mark(larp_core::shadow_pc::Event::Tick);
     result
 }
 
@@ -3540,7 +3548,7 @@ fn acquire_critical_section_ttas(
     let cap = cs_ttas_spin_cap();
     let existing = spin_cap.min(cap.unwrap_or(CS_TTAS_SPIN_CAP_DEFAULT));
     let floor = larp_hle::spin_floor::budget(spin_cap).min(cap.unwrap_or(u32::MAX));
-    let mut rem = existing.max(floor);
+    let mut rem = larp_core::shadow_pc::spin_budget(existing.max(floor), 128);
     let mut backoff = 1u32;
     while rem > 0 {
         if observed == CS_FREE_OWNER {

@@ -169,8 +169,8 @@ fn count(hit: bool, size: usize, memory: bool) {
 /// File reads are stable for the life of the open, read-only, FILE_SHARE_READ
 /// handle. A new open always receives a fresh generation, even at the same
 /// path and object address. Memory sources can be overwritten between reads.
-pub(super) fn serve(request: &Request) -> Option<Arc<Vec<u8>>> {
-    serve_with_limit(request, budget())
+pub(super) fn serve(request: &Request, block: Option<&super::batch::Block>) -> Option<Arc<Vec<u8>>> {
+    serve_with_block(request, budget(), block)
 }
 
 pub(super) fn purge_generation(generation: u64) -> usize {
@@ -186,7 +186,12 @@ pub(super) fn purge_generation(generation: u64) -> usize {
         .sum()
 }
 
+#[cfg(test)]
 fn serve_with_limit(request: &Request, limit: usize) -> Option<Arc<Vec<u8>>> {
+    serve_with_block(request, limit, None)
+}
+
+fn serve_with_block(request: &Request, limit: usize, block: Option<&super::batch::Block>) -> Option<Arc<Vec<u8>>> {
     if request.options != ZLIB && request.options != (ZLIB | MEMORY_SOURCE) {
         return None;
     }
@@ -226,7 +231,7 @@ fn serve_with_limit(request: &Request, limit: usize) -> Option<Arc<Vec<u8>>> {
     // On any read or zlib decode failure, return `None` without calling `fail`
     // so `dstorage::execute` falls through cleanly to `unpack` + `retry_archive`
     // (including the 64 KiB `.rpf` 4-byte tail recovery path).
-    let compressed = super::unpacked_source(request, 0).ok()?;
+    let compressed = super::unpacked_source(request, 0, block).ok()?;
     let mut data = vec![0; size as usize];
     let n = super::inflate(&compressed, &mut data).ok()?;
     data.truncate(n);

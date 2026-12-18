@@ -42,10 +42,22 @@ mod tests {
     }
 
     #[test]
+    fn three_slow_graphics_psos_are_warm_on_first_use_with_a_known_recipe() {
+        let drawn = keys(XBOX_SERIES_MASTER.drawn);
+        for key in [
+            "b34cfff983f81cec32e7e0b06c80caea",
+            "b446673932f7b4efc60567e32113a1ed",
+            "ffe3aa17dbd5a3b85b154eb6bc0e42df",
+        ] {
+            assert!(drawn.binary_search(&key).is_ok());
+        }
+    }
+
+    #[test]
     fn the_master_build_seeds_its_frontier_draws_and_every_quad_was_drawn() {
         let drawn = keys(XBOX_SERIES_MASTER.drawn);
         let quads = keys(XBOX_SERIES_MASTER.quads);
-        assert_eq!((drawn.len(), quads.len()), (2403, 283));
+        assert_eq!((drawn.len(), quads.len()), (2406, 283));
         assert!(
             drawn
                 .binary_search(&"fe82fb68eae0270d80818df967132d79")

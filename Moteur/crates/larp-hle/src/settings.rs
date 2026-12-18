@@ -583,6 +583,19 @@ pub fn env_value(s: &Setting, text: &str) -> Option<f64> {
                 .map(|c| c.value)
                 .or_else(|| t.parse::<f64>().ok().filter(|v| (0.33..=1.0).contains(v)))
         }
+        Target::Field { .. } if matches!(s.key, "reflection_quality" | "directional_screen_space_shadow_quality" | "volumetrics_raymarch_resolution_unclamped") => {
+            let text = text.trim();
+            s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text)).map(|c| c.value)
+                .or_else(|| {
+                    let n = f64::from(text.parse::<u32>().ok()?);
+                    s.choices.iter().find(|c| c.value == n).map(|c| c.value)
+                })
+        }
+        Target::Field { .. } if s.key == "motion_blur" => match text.trim().to_ascii_lowercase().as_str() {
+            "off" | "0" => Some(0.0),
+            "on" | "1" => Some(1.0),
+            _ => None,
+        },
         Target::Field { .. } => {
             let t = text.trim();
             if s.key == "frame_rate" && (t == "0" || t.eq_ignore_ascii_case("unlimited")) {
@@ -723,6 +736,8 @@ pub fn env_value(s: &Setting, text: &str) -> Option<f64> {
 pub fn env_numbers(s: &Setting) -> Option<std::ops::RangeInclusive<u32>> {
     match s.target {
         Target::Field { .. } if s.key == "frame_rate" => Some(0..=1000),
+        Target::Field { .. } if matches!(s.key, "motion_blur" | "volumetrics_raymarch_resolution_unclamped") => Some(0..=1),
+        Target::Field { .. } if matches!(s.key, "reflection_quality" | "directional_screen_space_shadow_quality") => Some(0..=3),
         Target::Field { .. } => Some(1..=1000),
         _ => None,
     }
@@ -1841,6 +1856,22 @@ mod tests {
     };
 
     #[test]
+    fn shadow_picture_profile_decodes_full_detail_and_disabled_blur() {
+        for (key, text, n) in [
+            ("motion_blur", "off", 0.0),
+            ("texture_detail", "full", 0.0),
+            ("upscaler_sharpening", "0.2", 0.2),
+            ("upscaler_mode", "quality", 2.0 / 3.0),
+        ] {
+            let def = SETTINGS.iter().find(|s| s.key == key).unwrap();
+            assert!(super::env_locks(def));
+            assert_eq!(super::env_value(def, text), Some(n));
+        }
+        let blur = SETTINGS.iter().find(|s| s.key == "motion_blur").unwrap();
+        assert_eq!(super::env_value(blur, "7"), None);
+    }
+
+    #[test]
     fn tree_tessellation_requires_an_explicit_opt_in() {
         let def = SETTINGS.iter().find(|s| s.key == "tree_tessellation_enabled").unwrap();
         for (raw, expected) in [(None, 0.0), (Some("default"), 0.0), (Some("off"), 0.0), (Some("on"), 1.0)] {
@@ -1944,6 +1975,41 @@ mod tests {
         for (i, c) in taa.choices.iter().enumerate() {
             assert_eq!(apply(Some(i)), (Some(c.value), Some(TITLE)), "taa {}", c.text);
         }
+    }
+
+    #[test]
+    fn shadow_screen_only_accepts_supported_levels() {
+        use super::{env_takes_every_choice, env_value};
+        let o = SETTINGS.iter().find(|s| s.key == "directional_screen_space_shadow_quality").unwrap();
+        assert_eq!(o.env, Some("LARP_SHADOW_SCREEN"));
+        assert!(env_takes_every_choice(o));
+        for n in 0..=3 {
+            assert_eq!(env_value(o, &n.to_string()), Some(f64::from(n)));
+        }
+        for bad in ["-1", "4", "0.5", "off", "NaN", ""] {
+            assert_eq!(env_value(o, bad), None);
+        }
+    }
+
+    #[test]
+    fn shadow_v10_picture_choices_are_bounded() {
+        use super::{env_takes_every_choice, env_value};
+        let find = |key: &str| SETTINGS.iter().find(|s| s.key == key).unwrap();
+        let r = find("reflection_quality");
+        let u = find("volumetrics_raymarch_resolution_unclamped");
+        assert_eq!(r.env, Some("LARP_SHADOW_REFLECTIONS"));
+        assert_eq!(u.env, Some("LARP_SHADOW_UNCLAMPED"));
+        assert!(env_takes_every_choice(r) && env_takes_every_choice(u));
+        assert_eq!(env_value(r, " medium "), Some(1.0));
+        assert_eq!(env_value(r, "2"), Some(2.0));
+        assert_eq!(env_value(u, "off"), Some(0.0));
+        assert_eq!(env_value(u, "ON"), Some(1.0));
+        for bad in ["-1", "4", "0.5", "none", "NaN", ""] {
+            assert_eq!(env_value(r, bad), None);
+            assert_eq!(env_value(u, bad), None);
+        }
+        assert_eq!(env_value(u, "2"), None);
+        assert_eq!(env_value(find("upscaler_mode"), "0.875"), Some(0.875));
     }
 
     /// `upscaler_mode` read from a variable of its own, so no other test

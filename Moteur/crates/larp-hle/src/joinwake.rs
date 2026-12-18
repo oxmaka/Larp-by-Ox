@@ -294,6 +294,18 @@ fn identify_main() {
         return;
     }
     tracing::info!(priority = before, "join wake: title-main identified");
+    // Only the verified world-join thread. Never lower the mixer's deadline
+    // priority, change a report-only run, or adjust the whole Windows process.
+    if let Some(cap) = larp_core::shadow_pc::main_cap(larp_core::shadow_pc::active(), mode() == Mode::Report, before) {
+        // SAFETY: pseudo-handle for this thread only. No handle is retained.
+        if unsafe { SetThreadPriority(thread, cap) } != 0 {
+            tracing::info!("Shadow V11 main cap applied from={before} to={cap}");
+        } else {
+            let error = std::io::Error::last_os_error();
+            tracing::warn!(%error, "Shadow V11 could not apply main cap");
+        }
+        return;
+    }
     let Some(p) = main_priority(std::env::var("LARP_MAIN_PRIO").ok().as_deref(), before, mode() == Mode::Report) else {
         return;
     };

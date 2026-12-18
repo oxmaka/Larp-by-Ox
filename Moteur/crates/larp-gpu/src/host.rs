@@ -1086,39 +1086,47 @@ fn sweep_before_submit(late: bool, stages: &mut slow_submit::Stages) {
     }
 }
 
-/// Once a second, before a submission starts: lets go of what nothing
-/// names any more (copies of windows of title memory).
+mod maintenance;
+
+/// Called by the sweep winner before a submission starts. Keep the per-frame
+/// descriptor path and fence discipline unchanged. In streamed-PC mode
+/// stagger independent once-a-second jobs instead of charging one submission.
 fn sweep() {
     tick();
-    // Staged views, every few frames (`crate::descriptor::stage`).
     crate::descriptor::stage::sweep();
-    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static SCHEDULE: maintenance::Schedule = maintenance::Schedule::new();
     let now = now_ms();
-    let last = LAST.load(Ordering::Relaxed);
-    if now < last + 1000
-        || LAST
-            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
-            .is_err()
-    {
-        return;
+    let due = SCHEDULE.take(now, larp_core::shadow_pc::active());
+    if due == 0 { return; }
+    if due & maintenance::WINDOWS != 0 {
+        crate::pipeline::save_lists_soon();
+        crate::shadow::let_go_idle();
     }
-    crate::pipeline::save_lists_soon();
-    crate::shadow::let_go_idle();
-    let finished = finished();
-    crate::shadow::trim_uploads(finished, now);
-    crate::heapfeed::trim_uploads(finished, now);
-    crate::mips::trim_if_needed();
-    PoolTrim::Expired {
-        now: std::time::Instant::now(),
-        ttl: crate::heaps::idle_pool_ttl(),
-    }.enqueue();
-    crate::rt::trim_spare_slabs();
-    crate::heaps::trim_idle();
-    crate::card_pool::trim(2);
-    crate::copyslab::warm();
-    crate::perf_flags::log_crown_cpu_flags();
-    crate::drivercache::second();
-    crate::ramtrim::poke();
+    if due & maintenance::UPLOADS != 0 {
+        let finished = finished();
+        crate::shadow::trim_uploads(finished, now);
+        crate::heapfeed::trim_uploads(finished, now);
+    }
+    if due & maintenance::POOLS != 0 {
+        crate::mips::trim_if_needed();
+        PoolTrim::Expired {
+            now: std::time::Instant::now(),
+            ttl: crate::heaps::idle_pool_ttl(),
+        }.enqueue();
+    }
+    if due & maintenance::SLABS != 0 {
+        crate::rt::trim_spare_slabs();
+        crate::heaps::trim_idle();
+    }
+    if due & maintenance::HEAPS != 0 {
+        crate::card_pool::trim(2);
+        crate::copyslab::warm();
+    }
+    if due & maintenance::WINDOWS != 0 {
+        crate::perf_flags::log_crown_cpu_flags();
+        crate::drivercache::second();
+        crate::ramtrim::poke();
+    }
 }
 
 /// The number of the last submission finished (waited for, or landed).
@@ -18920,6 +18928,7 @@ impl Meter {
         } else {
             0
         };
+        larp_core::shadow_pc::mark(larp_core::shadow_pc::Event::Present);
         larp_core::flight::on_present_end(now, frame_draws, pso_delta, rt_delta, fg_state);
         #[cfg(feature = "diagnostics")]
         tracing::trace!(target: "larp_gpu::frame", token = crate::frame::current(), "present: counted");
@@ -21337,6 +21346,7 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
 pub(crate) fn presented(result: windows::core::HRESULT) {
     crate::overlay::perf::presented();
     if result.0 == 0 {
+        larp_core::shadow_pc::mark(larp_core::shadow_pc::Event::Display);
         return;
     }
     static SAID: Mutex<Vec<i32>> = Mutex::new(Vec::new());

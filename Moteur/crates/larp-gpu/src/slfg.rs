@@ -1630,6 +1630,14 @@ pub(crate) fn after_present() {
     let viewport = abi::ViewportHandle::new(VIEWPORT_FG);
     // SAFETY: a structure to fill, no options.
     let code = unsafe { get_state(&viewport, &mut state, std::ptr::null()) };
+    // Reuse the single query made by the existing presenter. Reading the
+    // counter a second time could consume the next sample. Non-OK status,
+    // error codes and low-memory warnings cannot confirm a clean pair.
+    larp_core::shadow_pc::stream::streamline(
+        code == abi::RESULT_OK && state.status == 0,
+        state.num_frames_actually_presented,
+        code == abi::RESULT_WARN_OUT_OF_VRAM,
+    );
     if !dlssg_result_ok(code) {
         return;
     }

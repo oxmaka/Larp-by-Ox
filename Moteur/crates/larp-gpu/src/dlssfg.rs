@@ -1617,6 +1617,8 @@ struct Presenting {
     interval: Duration,
     /// The last frame's camera, if the frame before this one was generated to.
     earlier: Option<View>,
+    // Last camera only during a confirmed title streaming pause. No readback.
+    shadow_held_view: Option<M4>,
     warp: Option<framewarp::Context>,
     warp_batch: Option<WarpBatch>,
     warp_earlier: Option<framewarp::Stamp>,
@@ -1881,6 +1883,7 @@ impl Presenting {
             last: None,
             interval: Duration::from_micros(33_333),
             earlier: None,
+            shadow_held_view: None,
             warp: None,
             warp_batch: None,
             warp_earlier: None,
@@ -2280,7 +2283,7 @@ impl Presenting {
         self.warp = warp;
         self.warp_batch = warp_batch;
         if run_outcome.submitted()
-            && self.present(host, on_present_queue, staged.map(|s| (buffer, s)))
+            && self.present(host, on_present_queue, staged.map(|s| (buffer, s)), shown)
             && shown == Shown::Kept
         {
             self.last_kept = Some((Instant::now(), self.sent));
@@ -2292,6 +2295,7 @@ impl Presenting {
         host: &Host,
         on_present_queue: bool,
         staged: Option<(ID3D12Resource, ID3D12Resource)>,
+        shown: Shown,
     ) -> bool {
         let _zone = larp_tracy::zone!("frame generation: swap chain Present");
         let (sync_interval, flags) = crate::host::present_sync_and_flags(false);
@@ -2315,6 +2319,7 @@ impl Presenting {
             crate::host::presented(hr);
             crate::overlay::ingame::frame_presented_with(1);
             turn.presented();
+            larp_core::shadow_pc::generated(matches!(shown, Shown::Generated(_)), hr.0);
             PRESENTED.fetch_add(1, Relaxed);
             return true;
         }
@@ -2323,6 +2328,7 @@ impl Presenting {
         let hr = host.with_present(|| unsafe { self.swap_chain.Present(sync_interval, flags) });
         crate::host::presented(hr);
         crate::overlay::ingame::frame_presented_with(1);
+        larp_core::shadow_pc::generated(matches!(shown, Shown::Generated(_)), hr.0);
         PRESENTED.fetch_add(1, Relaxed);
         true
     }
@@ -3117,6 +3123,7 @@ pub(crate) fn present(
         p.interval = smooth_interval(p.interval, p.step);
     }
     let inputs = take_submitted();
+    let previous_hold = p.shadow_held_view.take();
     // Why this frame is presented as it is, if it is.
     let aside = |p: &mut Presenting, counter: &AtomicU64| {
         counter.fetch_add(1, Relaxed);
@@ -3161,6 +3168,26 @@ pub(crate) fn present(
                 planes_over = over.len(),
                 "frame generation: the first frame with inputs"
             );
+        }
+    }
+    if larp_core::shadow_pc::watching() {
+        let eligible = !warp_wanted && matches!(generator, Generator::Fsr | Generator::Mvfg);
+        let held = eligible && larp_core::shadow_pc::stream::holding();
+        let same = previous_hold.is_some_and(|old| old == view.to_world);
+        if held {
+            p.shadow_held_view = Some(view.to_world);
+        }
+        // Keep counts valid on consecutive un-interpolated frames. Never
+        // carry the skipped history into the first frame after a pause.
+        if held && previous_hold.is_some() {
+            larp_core::shadow_pc::camera(!same);
+        } else if !p.anew && !inputs.reset && let Some(previous) = p.earlier.as_ref() {
+            larp_core::shadow_pc::camera(view.to_world != previous.to_world);
+        }
+        if larp_core::shadow_pc::stream::skip_repeat(held, same, eligible) {
+            // Existing plain-present path: inputs consumed, previous pictures
+            // drained, normal title frame still displayed, history invalidated.
+            return aside(p, &STEPPED_ASIDE);
         }
     }
     let failed = &FAILED[generator.index()];
@@ -4330,6 +4357,9 @@ pub(crate) fn for_streamline(enabled: bool) -> Option<ForStreamline> {
     let mut earlier_slot = held(&SL_EARLIER);
     let earlier = step_streamline_earlier(&mut earlier_slot, view, camera, inputs.reset);
     drop(earlier_slot);
+    if camera && let Some(previous) = earlier {
+        larp_core::shadow_pc::camera(view.to_world != previous.to_world);
+    }
     TITLE_FRAMES.fetch_add(1, Relaxed);
     Some(ForStreamline {
         depth: inputs.copies.depth.clone(),

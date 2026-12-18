@@ -14,7 +14,8 @@
 //! # The pass ([`record`])
 //!
 //! NVIDIA's sources (Image Scaling SDK 1.0.3, MIT: `nis/LICENSE.txt`),
-//! unchanged, `NVSharpen` with the options NVIDIA's `NISOptimizer` gives
+//! unchanged on disk. The optional V10 HDR variant adjusts isolated
+//! extrema in the source compiled below. `NVSharpen` with the options NVIDIA's `NISOptimizer` gives
 //! sharpening alone on its own cards (DLSS runs on no other), compiled by
 //! `D3DCompile` at the first pass (`crate::host::compile`, cs_5_1; NIS's
 //! HLSL 5 path takes both compilers it may be, Microsoft's and Wine's
@@ -194,6 +195,19 @@ fn source(hdr: bool) -> String {
     options + &NIS_MAIN.replacen("#include \"NIS_Scaler.h\"", NIS_SCALER, 1)
 }
 
+// Use the eight neighbours already in the NIS tile. Keep the vendor
+// source unmodified. No history, depth read, new texture or second pass.
+// Only operate on the square-root luminance used by the HDR variant.
+fn shadow_source() -> Option<String> {
+    let source = source(true);
+    let anchor = "NVF newY = sanitizeFiniteNonNeg(p[2][2] + usmY);";
+    if source.matches(anchor).count() != 1 { return None; }
+    let body = include_str!("shadow_grain.hlsli");
+    let invocation = "NVF newY = sanitizeFiniteNonNeg(shadowLuma(p[2][2], usmY,
+        p[1][1], p[1][2], p[1][3], p[2][1], p[2][3], p[3][1], p[3][2], p[3][3]));";
+    Some(format!("{body}\n{}", source.replacen(anchor, invocation, 1)))
+}
+
 /// What the pass records with: the heap of its views, the root signature,
 /// a pipeline for each mode (SDR, linear HDR; made at its first pass, None
 /// if it could not be), and our texture.
@@ -303,8 +317,25 @@ impl Pass {
     }
 
     fn make(&self, device: &ID3D12Device, hdr: bool) -> windows::core::Result<ID3D12PipelineState> {
+        let custom = hdr && std::env::var("LARP_SHADOW_GRAIN").is_ok_and(|s| s.trim() == "1");
+        if custom {
+            if let Some(text) = shadow_source() {
+                match self.make_source(device, &text) {
+                    Ok(pso) => {
+                        tracing::info!("Shadow V11 grain active=true");
+                        return Ok(pso);
+                    }
+                    Err(e) => tracing::warn!("Shadow V11 grain compile error: {e}"),
+                }
+            }
+            tracing::warn!("Shadow V11 grain active=false, falling back to stock NIS");
+        }
+        self.make_source(device, &source(hdr))
+    }
+
+    fn make_source(&self, device: &ID3D12Device, text: &str) -> windows::core::Result<ID3D12PipelineState> {
         use windows::core::s;
-        let code = crate::host::compile(&source(hdr), s!("main"), s!("cs_5_1"))?;
+        let code = crate::host::compile(text, s!("main"), s!("cs_5_1"))?;
         // SAFETY: the description points at the live code and root
         // signature through the call.
         unsafe {
@@ -581,6 +612,7 @@ mod tests {
         for (name, src) in [
             ("NVSharpen SDR", source(false)),
             ("NVSharpen linear HDR", source(true)),
+            ("Shadow V11 linear HDR", super::shadow_source().expect("HDR luminance anchor")),
             ("NVScaler SDR", scaler_source(false)),
             ("NVScaler linear HDR", scaler_source(true)),
         ] {

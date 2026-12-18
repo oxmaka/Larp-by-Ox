@@ -31,6 +31,7 @@ mod pix;
 mod made;
 mod heaps;
 mod drivercache;
+mod warm_policy;
 mod ramtrim;
 mod bufahead;
 mod sparse;

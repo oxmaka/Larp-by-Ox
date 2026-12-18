@@ -327,6 +327,12 @@ pub fn is_map_active() -> bool {
     unsafe { is_map_active_at(base, handler, map_cam, recent) }
 }
 
+/// Recent map activity without walking UI objects on another thread.
+pub(crate) fn shadow_recent_map() -> bool {
+    let last = LAST_MAP_UPDATE_US.load(Ordering::Acquire);
+    last != 0 && now_us().saturating_sub(last) <= MAP_UPDATE_STALE_US
+}
+
 fn forget_map() {
     LIVE_MAP_HANDLER.store(0, Ordering::Release);
     LIVE_MAP_CAM.store(0, Ordering::Release);

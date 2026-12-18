@@ -10,6 +10,7 @@ pub mod i18n;
 pub mod logging;
 pub mod pad;
 pub mod flight;
+pub mod shadow_pc;
 pub mod phase;
 pub mod policy;
 pub mod large_pages;

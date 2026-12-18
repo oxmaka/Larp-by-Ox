@@ -47,13 +47,16 @@ pub(super) use off::*;
 mod off {
     use super::{Phase, Served};
 
-    /// When a request or status entry was submitted (nothing kept).
+    /// The release observer uses one timestamp per submitted batch only.
     #[derive(Clone, Copy)]
-    pub(crate) struct Stamp;
+    pub(crate) struct Stamp(Option<std::time::Instant>);
 
     impl Stamp {
         pub(crate) fn now() -> Stamp {
-            Stamp
+            Stamp(larp_core::shadow_pc::watching().then(std::time::Instant::now))
+        }
+        pub(crate) fn shadow_us(self) -> u64 {
+            self.0.map_or(0, |time| time.elapsed().as_micros() as u64)
         }
     }
 
@@ -84,6 +87,9 @@ mod on {
     impl Stamp {
         pub(crate) fn now() -> Stamp {
             Stamp(Instant::now())
+        }
+        pub(crate) fn shadow_us(self) -> u64 {
+            self.0.elapsed().as_micros() as u64
         }
     }
 

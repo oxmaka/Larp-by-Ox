@@ -9,6 +9,10 @@
 //! Windows Standby List with zero disk writes, reclaiming 10-18 GB of working set
 //! on 32 GB systems.
 //!
+//! `LARP_DXCACHE_MIN_FREE_MB` optionally reserves a physical RAM floor:
+//! skip the routine pass above it and stop between chunks once reached.
+//! Compile-time emergency reclamation remains independent.
+//!
 //! Modes:
 //! - `0` / `off` / `false` / `no`: disabled (no trimmer thread spawned).
 //! - Unset / `1` / `on` / `true` / `yes` / `once`: **one-shot safe mode** — waits until
@@ -409,6 +413,13 @@ fn run(cfg: TrimConfig) {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
     }
     let is_past_cutoff = || past_gameplay_cutoff(cfg.max_age_secs);
+    let floor = crate::warm_policy::trim_floor(std::env::var("LARP_DXCACHE_MIN_FREE_MB").ok().as_deref());
+    let enough_ram = || {
+        floor.is_some() && crate::warm_policy::keep_cache(floor, crate::host::available_physical_ram())
+    };
+    if let Some(bytes) = floor {
+        tracing::info!(floor_mb = bytes >> 20, "driver shader cache: pressure gate (LARP_DXCACHE_MIN_FREE_MB)");
+    }
 
     let mut done = Vec::new();
     let mut look = 0u32;
@@ -468,6 +479,13 @@ fn run(cfg: TrimConfig) {
         }
 
         look += 1;
+        if enough_ram() {
+            if cfg.mode == TrimMode::Once {
+                log_exit("physical_memory_above_floor", look, total_bytes_unlocked);
+                return;
+            }
+            continue;
+        }
         let start_qpc = qpc_now();
         let start_age_s = process_age_secs();
         let t0 = Instant::now();
@@ -497,7 +515,7 @@ fn run(cfg: TrimConfig) {
         let mut interrupted = false;
         for &(base, len) in &views {
             let outcome = take_out_checked(base, len, Duration::from_millis(2), || {
-                crate::pipeline::make::busy() || is_past_cutoff() || startup_deferred()
+                crate::pipeline::make::busy() || is_past_cutoff() || startup_deferred() || enough_ram()
             });
             bytes_unlocked += outcome.bytes_unlocked;
             if outcome.completed {

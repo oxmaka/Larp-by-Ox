@@ -480,6 +480,7 @@ unsafe extern "system" fn end(this: Obj) -> i32 {
     };
     drop(pcm);
     if let Some(zero) = zero.filter(|_| hr >= 0) {
+        larp_core::shadow_pc::pcm(zero);
         telemetry::SPATIAL_PCM_OBSERVED.hit();
         if zero {
             telemetry::SPATIAL_PCM_ZERO.hit();
@@ -487,6 +488,8 @@ unsafe extern "system" fn end(this: Obj) -> i32 {
     }
     if hr < 0 {
         telemetry::SPATIAL_END_ERROR.hit();
+    } else {
+        larp_core::shadow_pc::mark(larp_core::shadow_pc::Event::Spatial);
     }
     CYCLE.with(|cell| {
         if let Some(mut cycle) = cell.get().filter(|c| c.stream == this && c.in_update) {

@@ -680,7 +680,9 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, mut priority: i32)
         let orig = priority;
         match rva {
             // Subrender recording workers (0 -> +2 HIGHEST)
-            0x43c_4140 if priority < 2 => priority = 2,
+            0x43c_4140 if priority < 2 => {
+                priority = larp_core::shadow_pc::recorder_floor(larp_core::shadow_pc::active(), priority);
+            }
             // Render thread (+1 -> +2 HIGHEST); `0x23cefb0` tail-calls `0x23cefe0`.
             0x23c_efb0 | 0x23c_efe0 if priority < 2 => priority = 2,
             TITLE_MIX_WORKER if priority == 15 => {

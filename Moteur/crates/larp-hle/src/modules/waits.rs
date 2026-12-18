@@ -38,6 +38,8 @@ extern "system" fn sleep_from(ms: u32, caller: usize) {
             super::audio::scheduling::mixer_pacer();
         }
         if audio_pacer_wait(place, ms) {
+            // Both known pacing sites. XMA voice reads can be absent for minutes.
+            larp_core::shadow_pc::mark(larp_core::shadow_pc::Event::Pacer);
             sleep_audio_pacer(ms);
         } else {
             // SAFETY: unchanged host wait at every other call site.

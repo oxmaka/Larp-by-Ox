@@ -792,6 +792,23 @@ pub fn is_radial_wheel_active() -> bool {
     false
 }
 
+/// Sample only the validated build's fixed menu flags. No HUD traversal.
+/// A missing base must not look like a confirmed absence of a menu.
+pub fn shadow_menu() -> Option<bool> {
+    if crate::settings::is_open() || crate::mapmouse::shadow_recent_map() {
+        return Some(true);
+    }
+    let base = match BASE.load(Ordering::Acquire) {
+        0 => WARP_BASE.load(Ordering::Acquire),
+        b => b,
+    };
+    if base == 0 { return None; }
+    // SAFETY: same data-section bytes and matching bases as pause_state.
+    Some([USER_PAUSE, MENU_PAUSE, UI_FRONTEND_ACTIVE].into_iter().any(|rva|
+        unsafe { ((base + rva) as *const u8).read_volatile() != 0 }
+    ))
+}
+
 /// What the title shows, for the in-game overlay: its pause menu, a loading
 /// or front-end screen, or play. Play when the title build is not known.
 pub fn pause_state() -> larp_ingame_ui::GamePauseState {

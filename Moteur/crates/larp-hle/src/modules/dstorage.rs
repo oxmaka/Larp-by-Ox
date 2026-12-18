@@ -36,7 +36,21 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_IO_PRIORITY_HINT_INFO, FileIoPriorityHintInfo, IoPriorityHintLow, SetFileInformationByHandle,
 };
 
+mod batch;
 mod destinations;
+
+// Opt-in, native Shadow only. The comparison profile keeps V7's one
+// auxiliary handle and its ungrouped request path, without startup preheat.
+fn grouped() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    larp_core::shadow_pc::stream::enabled() && *ON.get_or_init(|| {
+        std::env::var("LARP_SHADOW_BATCH").is_ok_and(|s| s.trim() == "1")
+    })
+}
+fn ahead_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SHADOW_AHEAD").is_ok_and(|s| s.trim() == "1"))
+}
 mod inflate_cache;
 mod stats;
 mod store;
@@ -380,6 +394,13 @@ struct File {
     /// the host can't tell), or the host refused to reopen it. Reads that
     /// find `readers` empty go through `file`, one at a time as before.
     no_readers: AtomicBool,
+    // Independent file objects are opened lazily on actual contention.
+    // Unknown virtual drives get at most three extras in the grouped profile.
+    extra_limit: usize,
+    extra_opened: AtomicUsize,
+    paired: bool,
+    active_reads: AtomicUsize,
+    archive: Option<u64>,
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
     id: Option<store::FileId>,
@@ -388,14 +409,38 @@ struct File {
 
 impl File {
     /// `seeks`: whether the drive under `file` pays for seeks (`None`: the
-    /// host can't tell). Reads go side by side only where it's known not to.
+    /// host can't tell). The explicit Shadow profile may try a bounded pair.
     fn new(file: std::fs::File, seeks: Option<bool>, id: Option<store::FileId>) -> Self {
         static NEXT_OPEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let stream = larp_core::shadow_pc::stream::enabled();
+        static PAIR: OnceLock<bool> = OnceLock::new();
+        let paired = stream && seeks != Some(false) && *PAIR.get_or_init(|| {
+            std::env::var("LARP_SHADOW_READ_PAIR").is_ok_and(|s| s.trim() == "1")
+        });
+        let extra_limit = if paired && seeks.is_none() && grouped() { 3 } else { 1 };
+        if stream {
+            static NOTED: AtomicU32 = AtomicU32::new(0);
+            let (flag, kind) = match seeks {
+                Some(false) => (1, "ssd"),
+                Some(true) => (2, "seek"),
+                None => (4, "unknown"),
+            };
+            if NOTED.fetch_or(flag, Ordering::Relaxed) & flag == 0 {
+                tracing::info!("Shadow V11 archive volume={} pair={}", kind, paired);
+                tracing::info!("Shadow V11 reads batch={} extra={}", grouped(), if paired { extra_limit } else { 0 });
+            }
+        }
+        let archive = larp_core::shadow_pc::preheat::key(id.as_ref().and_then(|i| i.basename()), &file);
         File {
             generation: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
             file,
             readers: Mutex::new(Vec::new()),
-            no_readers: AtomicBool::new(seeks != Some(false)),
+            no_readers: AtomicBool::new(!paired && seeks != Some(false)),
+            paired,
+            extra_limit,
+            extra_opened: AtomicUsize::new(0),
+            active_reads: AtomicUsize::new(0),
+            archive,
             id,
             length: OnceLock::new(),
         }
@@ -425,7 +470,11 @@ impl File {
         if let Some(reader) = self.readers.lock().unwrap_or_else(|e| e.into_inner()).pop() {
             return Some(reader);
         }
-        if self.no_readers.load(Ordering::Relaxed) {
+        // Idle objects above are reused even after this gate closes.
+        if self.no_readers.load(Ordering::Relaxed)
+            || (self.paired && self.extra_opened.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+                |n| (n < self.extra_limit).then_some(n + 1)).is_err())
+        {
             return None;
         }
         use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
@@ -434,8 +483,13 @@ impl File {
         // SAFETY: `file` is an open handle; the new one is ours alone.
         let handle = unsafe { ReOpenFile(self.file.as_raw_handle(), GENERIC_READ, FILE_SHARE_READ, 0) };
         if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            let error = std::io::Error::last_os_error();
             if !self.no_readers.swap(true, Ordering::Relaxed) {
-                tracing::debug!(error = %std::io::Error::last_os_error(), "dstorage: reopening a file failed");
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                if larp_core::shadow_pc::stream::enabled() {
+                    ONCE.call_once(|| tracing::warn!("Shadow V11 archive fallback code={}", error.raw_os_error().unwrap_or(-1)));
+                }
+                tracing::debug!(%error, "dstorage: reopening a file failed");
             }
             return None;
         }
@@ -735,11 +789,18 @@ fn scheduler() -> Option<&'static Scheduler> {
             .filter(|i| {
                 std::thread::Builder::new()
                     .name(format!("dstorage {i}"))
-                    .spawn(|| work(scheduler))
+                    .spawn(|| work(scheduler, false))
                     .is_ok()
             })
             .count();
+        let reserve = started == 4 && workers == 4 && grouped()
+            && std::env::var("LARP_SHADOW_RELIEF").is_ok_and(|s| s.trim() == "1")
+            && std::thread::Builder::new().name("dstorage reserve".to_string())
+                .spawn(|| work(scheduler, true)).is_ok();
         tracing::debug!(workers = started, "dstorage: workers");
+        if larp_core::shadow_pc::watching() {
+            tracing::info!("Shadow V11 storage workers={} reserve={}", started, reserve);
+        }
         #[cfg(feature = "diagnostics")]
         larp_gpu::on_report(stats::report);
     });
@@ -790,17 +851,25 @@ fn depth_now() -> (usize, usize) {
 
 #[cfg(windows)]
 #[inline(never)]
-fn set_worker_priority(foreground: bool) {
+fn set_worker_priority(foreground: bool) -> bool {
     use windows_sys::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
     };
     let priority = if foreground { THREAD_PRIORITY_NORMAL } else { THREAD_PRIORITY_BELOW_NORMAL };
-    unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+    unsafe { SetThreadPriority(GetCurrentThread(), priority) != 0 }
 }
 
 /// A worker: runs the next read of the most deserving queue.
 #[inline(never)]
-fn work(scheduler: &'static Scheduler) {
+fn work(scheduler: &'static Scheduler, reserve: bool) {
+    use larp_core::shadow_pc::{self, stream};
+    let monitor = shadow_pc::watching();
+    #[cfg(windows)]
+    let adaptive = stream::enabled();
+    #[cfg(windows)]
+    let mut policy = stream::Worker::default();
+    #[cfg(windows)]
+    let mut current_normal = false;
     let _ = larp_core::thread_policy::apply_ring_e_thread("DirectStorage decompression");
     Scratch::keep_as_worker();
     #[cfg(windows)]
@@ -811,19 +880,46 @@ fn work(scheduler: &'static Scheduler) {
     let mip_normal_prio = default_on(&MIP_NORMAL_PRIO, "LARP_DSTORAGE_MIP_NORMAL_PRIO");
     let mut lanes = scheduler.lock();
     loop {
+        // A single large submission can age past the threshold without
+        // another submit. Recheck only during a sufficient backlog, then
+        // sleep indefinitely on the same condition as the base workers.
+        if reserve {
+            let pending = lanes.pending_reads();
+            if !lanes.needs_relief(pending) {
+                lanes = if pending >= stream::RELIEF_MIN_PENDING {
+                    scheduler.work.wait_timeout(lanes, std::time::Duration::from_millis(50))
+                        .unwrap_or_else(|e| e.into_inner()).0
+                } else {
+                    scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner())
+                };
+                continue;
+            }
+        }
         let Some(mut job) = lanes.start() else {
             lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
             continue;
         };
         drop(lanes);
+        if reserve { stream::relief_job(); }
         stats::started(job.queued);
         #[cfg(windows)]
         let foreground = mip_normal_prio && (job.class >= 2 || matches!(job.into, Some(Destination::Buffer(_))));
         #[cfg(windows)]
-        if foreground {
+        let mut foreground = foreground;
+        let begin = monitor.then(std::time::Instant::now);
+        let queued_us = if monitor { job.queued.shadow_us() } else { 0 };
+        #[cfg(windows)]
+        if adaptive {
+            if let Some(t) = begin {
+                foreground = policy.foreground(t, foreground, queued_us);
+            }
+            if current_normal != foreground && set_worker_priority(foreground) {
+                current_normal = foreground;
+            }
+        } else if foreground {
             set_worker_priority(true);
         }
-        let result = execute(&job.request, job.into.as_ref());
+        let result = execute(&job.request, job.into.as_ref(), job.request.block.as_deref());
         // Release source staging budget before synchronous mip landing so another
         // queued read can enter staging without waiting on GPU upload scheduling.
         if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
@@ -843,9 +939,10 @@ fn work(scheduler: &'static Scheduler) {
             larp_gpu::mips::landed(into, result.is_ok());
         }
         #[cfg(windows)]
-        if foreground {
+        if foreground && !adaptive {
             set_worker_priority(false);
         }
+        if let Some(t) = begin { stream::completed(queued_us, t.elapsed(), result.is_ok()); }
         stats::finished(&job.request, *result.as_ref().unwrap_or(&Served::Failed));
         // Release the file handle before taking the scheduler lock and before
         // `Lanes::finish` publishes status completion (larp #5461).
@@ -860,6 +957,16 @@ fn work(scheduler: &'static Scheduler) {
 }
 
 impl Lanes {
+    fn pending_reads(&self) -> usize {
+        self.lanes.values().map(|l| l.reads.len()).sum()
+    }
+    fn needs_relief(&self, pending: usize) -> bool {
+        if pending < larp_core::shadow_pc::stream::RELIEF_MIN_PENDING { return false; }
+        let oldest = self.lanes.values().filter_map(|l| l.reads.front())
+            .map(|r| r.2.shadow_us()).max().unwrap_or(0);
+        larp_core::shadow_pc::stream::relief(pending, oldest)
+    }
+
     /// Starts the next read of the class with the least virtual time, from
     /// its lane that has started the fewest bytes, if the staging buffer
     /// has room for it (or nothing else holds any). If the winning lane's
@@ -913,6 +1020,7 @@ impl Lanes {
             }
             if bypasses >= MAX_HOL_BYPASS {
                 self.starved = true;
+                if larp_core::shadow_pc::watching() { larp_core::shadow_pc::stream::staging(); }
                 stats::refused();
                 return None;
             }
@@ -927,6 +1035,7 @@ impl Lanes {
                 .map(|(_, id)| id)
             else {
                 self.starved = true;
+                if larp_core::shadow_pc::watching() { larp_core::shadow_pc::stream::staging(); }
                 stats::refused();
                 return None;
             };
@@ -937,7 +1046,11 @@ impl Lanes {
         };
         let lane = self.lanes.get_mut(&id)?;
         let class = lane.class;
-        let (seq, request, queued, into) = lane.reads.pop_front()?;
+        let (seq, mut request, queued, into) = lane.reads.pop_front()?;
+        if grouped() && request.block.is_none() {
+            let busy = ahead_enabled() && lane.reads.len() >= 64 && queued.shadow_us() >= 50_000;
+            lane.share_ranges(&mut request, seq, busy);
+        }
         let staging = staging_bytes(&request);
         lane.running.insert(seq, request.address_destination());
         self.staged += staging;
@@ -1008,7 +1121,9 @@ impl Lanes {
             }
         }
         lane.flush();
-        stats::depth(self.lanes.values().map(|l| l.reads.len()).sum());
+        let depth = self.lanes.values().map(|l| l.reads.len()).sum();
+        stats::depth(depth);
+        if larp_core::shadow_pc::watching() { larp_core::shadow_pc::stream::depth(depth); }
     }
 }
 
@@ -1024,6 +1139,54 @@ impl Lane {
             running: BTreeMap::new(),
             failures: BTreeMap::new(),
             closed: false,
+        }
+    }
+
+    // Examine only already submitted reads. No I/O, sorting, destination
+    // writes, status publication or waiting under the scheduler lock. All
+    // matching requests hold their own live reference to the same file.
+    fn share_ranges(&mut self, head: &mut QueuedRequest, seq: u64, ahead: bool) {
+        let Some(file) = head.file_source() else { return };
+        let Some(first) = batch::Range::new(head.offset, head.source_size) else { return };
+        let barrier = self.statuses.partition_point(|(s, _)| *s <= seq);
+        let fence = self.statuses.get(barrier).map_or(u64::MAX, |r| r.0);
+        let next = self.reads.iter().take_while(|r| r.0 < fence).map(|(_, r, ..)| {
+            if r.block.is_some() || r.file_source() != Some(file) { return None; }
+            batch::Range::new(r.offset, r.source_size)
+        });
+        let Some((span, mask)) = batch::plan(first, next) else { return };
+        let mut first_group = batch::Block::new(span);
+        // Skip isolated requests, the last requests in a lane, and
+        // groups with no immediate sibling likely to wait for this read.
+        if ahead && mask & 0b111 != 0 {
+            self.link_next(head, fence, mask, &mut first_group);
+        }
+        let block = Arc::new(first_group);
+        for (i, (_, r, ..)) in self.reads.iter_mut().take(batch::LOOK).enumerate() {
+            if mask & (1u64 << i) != 0 { r.block = Some(Arc::clone(&block)); }
+        }
+        head.block = Some(block);
+    }
+
+    // A weak reference to one adjacent group of already submitted reads.
+    // The worker still owns a reference to the exact same open archive.
+    // No raw pointer, file handle or destination escapes into the hint.
+    fn link_next(&mut self, head: &QueuedRequest, fence: u64, mask: u64, current: &mut batch::Block) {
+        let Some(file) = head.file_source() else { return };
+        let mut ranges = self.reads.iter().take(8).take_while(|r| r.0 < fence)
+            .enumerate().map(|(i, (_, r, ..))| {
+                if mask & (1 << i) != 0 || r.block.is_some() || r.file_source() != Some(file) {
+                    return None;
+                }
+                batch::Range::new(r.offset, r.source_size)
+            });
+        let Some((at, first)) = ranges.by_ref().enumerate().find_map(|(i, v)| v.map(|r| (i, r))) else { return };
+        let Some((span, rest)) = batch::plan(first, ranges) else { return };
+        let selected = (1_u64 | (rest << 1)) << at;
+        let next = Arc::new(batch::Block::new(span));
+        current.link(&next);
+        for (i, (_, r, ..)) in self.reads.iter_mut().take(8).enumerate() {
+            if selected & (1 << i) != 0 { r.block = Some(Arc::clone(&next)); }
         }
     }
 
@@ -1049,6 +1212,9 @@ impl Lane {
             status
                 .entry()
                 .store(first.unwrap_or(S_OK), Ordering::Release);
+            if larp_core::shadow_pc::watching() {
+                larp_core::shadow_pc::stream::status(status.submitted.shadow_us());
+            }
             stats::status_written(status.submitted);
         }
     }
@@ -1211,6 +1377,7 @@ impl Request {
 /// request is still queued or running (larp #5461).
 struct QueuedRequest {
     request: Request,
+    block: Option<Arc<batch::Block>>,
 }
 
 impl QueuedRequest {
@@ -1218,12 +1385,13 @@ impl QueuedRequest {
         if let Some(file) = request.file_source() {
             add_ref_instance(file);
         }
-        Self { request }
+        Self { request, block: None }
     }
 
     /// Releases the held file reference early (outside the scheduler lock and
     /// before status completion is published).
     fn release_file(&mut self) {
+        self.block = None;
         if let Some(file) = self.request.file_source() {
             self.request.source = std::ptr::null();
             release(file);
@@ -1458,7 +1626,7 @@ fn fail_with_read(request: &Request, hr: HRESULT, why: &str, read: Option<usize>
 /// Reads, inflates and/or unpacks, and writes one request; how it was
 /// served.
 #[inline(never)]
-fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRESULT> {
+fn execute(request: &Request, into: Option<&Destination>, block: Option<&batch::Block>) -> Result<Served, HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: request", "{} B", request.destination_size);
     let options = request.options;
     let fail = |hr: HRESULT, why: &str| fail(request, hr, why);
@@ -1502,7 +1670,7 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         // Opening title pages before file I/O leaves them exposed throughout
         // the disk wait, and reports a write even if no bytes could be read.
         let bytes = if options & MEMORY_SOURCE == 0 {
-            Some(read_file_source(request)?)
+            Some(read_file_source(request, block)?)
         } else { None };
         return stats::timed(Phase::Write, || {
             into_destination(request, into, size, |out| {
@@ -1514,7 +1682,7 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         .map(|()| Served::Plain)
         .map_err(|hr| fail(hr, "copying"));
     }
-    if let Some(data) = inflate_cache::serve(request) {
+    if let Some(data) = inflate_cache::serve(request, block) {
         stats::timed(Phase::Write, || {
             into_destination(request, into, size, |out| {
                 out[..data.len()].copy_from_slice(&data);
@@ -1532,7 +1700,7 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         let bytes = stored.bytes();
         if store::check() {
             let mut decoded = vec![0; size];
-            let n = unpacked_source(request, bc)
+            let n = unpacked_source(request, bc, block)
                 .and_then(|source| unpack(request, bc, tables, &source, &mut decoded))
                 .ok();
             wanted.checked(request, bytes, n.map(|n| &decoded[..n]));
@@ -1546,7 +1714,7 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         })?;
         return Ok(Served::Stored);
     }
-    let source = unpacked_source(request, bc)?;
+    let source = unpacked_source(request, bc, block)?;
     let mut kept = None;
     stats::timed(Phase::Write, || {
         into_destination(request, into, size, |out| {
@@ -1579,19 +1747,19 @@ fn file_id(request: &Request) -> Option<&store::FileId> {
 
 /// A compressed request's source as the last stage takes it: read, and
 /// with zlib before BCPack (the console's order) inflated.
-fn unpacked_source(request: &Request, bc: u8) -> Result<Source, HRESULT> {
+fn unpacked_source(request: &Request, bc: u8, block: Option<&batch::Block>) -> Result<Source, HRESULT> {
     if bc != 0 && request.options & ZLIB != 0 {
         let (source, mut packed) = with_intermediate(
             request.source_size as usize,
             request.intermediate_size as usize,
-            || read_source(request),
+            || read_source(request, block),
             || fail(request, E_OUTOFMEMORY, "allocating intermediate scratch"),
         )?;
         let n = inflate(&source, &mut packed).map_err(|hr| fail(request, hr, "zlib"))?;
         packed.truncate(n);
         return Ok(Source::Read(packed));
     }
-    read_source(request)
+    read_source(request, block)
 }
 
 fn with_intermediate<S>(
@@ -1693,7 +1861,10 @@ fn retry_archive(
 /// nothing says that is required.
 fn inflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: inflate");
-    stats::timed(Phase::Inflate, || inflate_into(source, out))
+    let begin = larp_core::shadow_pc::watching().then(std::time::Instant::now);
+    let result = stats::timed(Phase::Inflate, || inflate_into(source, out));
+    if let Some(t) = begin { larp_core::shadow_pc::stream::decode(t.elapsed()); }
+    result
 }
 
 /// `LARP_INFLATE`: `libdeflate` / `1` / unset (default ON) uses libdeflate 1.27
@@ -1848,7 +2019,7 @@ fn load_bcpack_tables() -> Result<Tables, String> {
 
 /// A compressed request's source: borrowed from memory, or read from the
 /// file.
-fn read_source(request: &Request) -> Result<Source, HRESULT> {
+fn read_source(request: &Request, block: Option<&batch::Block>) -> Result<Source, HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: read the source");
     let size = request.source_size as usize;
     if request.options & MEMORY_SOURCE != 0 {
@@ -1856,7 +2027,7 @@ fn read_source(request: &Request) -> Result<Source, HRESULT> {
         let bytes = unsafe { std::slice::from_raw_parts(request.source.cast(), size) };
         return Ok(Source::Title(bytes));
     }
-    read_file_source(request).map(Source::Read)
+    read_file_source(request, block).map(Source::Read)
 }
 
 enum Source {
@@ -2155,15 +2326,15 @@ mod scratch_tests {
             source: file.cast_const(), offset: u64::MAX - 1, source_size: u32::MAX, intermediate_size: 0,
             tag: 0, name: std::ptr::null(),
         };
-        assert!(matches!(read_file_source(&request), Err(END_OF_FILE)));
+        assert!(matches!(read_file_source(&request, None), Err(END_OF_FILE)));
         request.offset = 0;
-        assert!(matches!(read_file_source(&request), Err(END_OF_FILE)));
+        assert!(matches!(read_file_source(&request, None), Err(END_OF_FILE)));
         request.offset = 2;
         request.source_size = 4;
-        assert_eq!(&*read_file_source(&request).unwrap(), b"2345");
+        assert_eq!(&*read_file_source(&request, None).unwrap(), b"2345");
         request.offset = u64::MAX;
         request.source_size = 0;
-        assert!(read_file_source(&request).unwrap().is_empty());
+        assert!(read_file_source(&request, None).unwrap().is_empty());
         release::<File>(file.cast());
         std::fs::remove_file(path).unwrap();
     }
@@ -2224,7 +2395,7 @@ fn check_file_range(offset: u64, size: usize, length: u64) -> Result<(), HRESULT
     }
 }
 
-fn read_file_source(request: &Request) -> Result<Scratch, HRESULT> {
+fn read_file_source(request: &Request, block: Option<&batch::Block>) -> Result<Scratch, HRESULT> {
     let size = request.source_size as usize;
     let file = request.file_source().ok_or(E_INVALIDARG)?;
     // SAFETY: a file object held by this request.
@@ -2238,6 +2409,30 @@ fn read_file_source(request: &Request) -> Result<Scratch, HRESULT> {
     }
     let mut data = Scratch::try_take(size)
         .map_err(|_| fail_with_read(request, E_OUTOFMEMORY, "allocating source scratch", Some(0)))?;
+    if let Some(block) = block {
+        // The extra handle pool is bounded. Keep seek drives and the
+        // single-reader fallback on the ordinary path.
+        if state.paired && state.extra_limit > 1 && !state.no_readers.load(Ordering::Relaxed)
+            && state.active_reads.load(Ordering::Relaxed) <= state.extra_limit
+            && let Some(ok) = block.advance(state.length().unwrap_or(0), |offset, bytes| {
+                stats::timed(Phase::Read, || disk_read(state, offset, bytes).is_ok())
+            })
+        {
+            larp_core::shadow_pc::stream::ahead_load(ok);
+        }
+        let began = std::time::Instant::now();
+        let shared = stats::timed(Phase::Read, || {
+            block.copy(request.offset, &mut data, state.length().unwrap_or(0), |offset, bytes| {
+                disk_read(state, offset, bytes).is_ok()
+            })
+        });
+        let shared = if shared == Some(false) && block.claim_advance() {
+            larp_core::shadow_pc::stream::ahead_used();
+            Some(true)
+        } else { shared };
+        larp_core::shadow_pc::stream::batch(shared, began.elapsed());
+        if shared.is_some() { return Ok(data); }
+    }
     read_into(request, &mut data)?;
     Ok(data)
 }
@@ -2260,12 +2455,33 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     let file = request.file_source().ok_or(E_INVALIDARG)?;
     // SAFETY: a file object held by this request.
     let state = &unsafe { &*file }.state;
-    let reader = state.reader();
-    let read = read_exact_at(reader.as_ref().unwrap_or(&state.file), out, request.offset);
+    disk_read(state, request.offset, out)
+        .map_err(|(done, hr)| fail_with_read(request, hr, "reading file source", Some(done)))
+}
+
+// Group failures are private to the optimisation. Only the exact per-request
+// retry can report an error to the title. No group can outlive file identity.
+fn disk_read(state: &File, offset: u64, out: &mut [u8]) -> Result<(), (usize, HRESULT)> {
+    let begin = larp_core::shadow_pc::watching().then(std::time::Instant::now);
+    let parallel = !state.paired || state.active_reads.fetch_add(1, Ordering::Relaxed) != 0;
+    let reader = if parallel { state.reader() } else { None };
+    let read = read_exact_at(reader.as_ref().unwrap_or(&state.file), out, offset);
+    if state.paired {
+        state.active_reads.fetch_sub(1, Ordering::Relaxed);
+    }
+    if let Some(t) = begin {
+        let bytes = read.as_ref().map_or_else(|(n, _)| *n, |_| out.len());
+        let elapsed = t.elapsed();
+        larp_core::shadow_pc::stream::file(bytes, elapsed, reader.is_some());
+        if let Some(key) = state.archive.filter(|_| read.is_ok()) {
+            let costly = elapsed.as_millis() >= 4 || larp_core::shadow_pc::stream::holding();
+            larp_core::shadow_pc::preheat::observe(key, offset, bytes, costly);
+        }
+    }
     if let Some(reader) = reader {
         state.readers.lock().unwrap_or_else(|e| e.into_inner()).push(reader);
     }
-    read.map_err(|(done, hr)| fail_with_read(request, hr, "reading file source", Some(done)))
+    read
 }
 
 fn read_exact_at(file: &std::fs::File, out: &mut [u8], offset: u64) -> Result<(), (usize, HRESULT)> {
@@ -2509,6 +2725,11 @@ mod queue_tests {
             file: std::fs::File::open(&path).unwrap(),
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
+            paired: false,
+            extra_limit: 1,
+            extra_opened: AtomicUsize::new(0),
+            active_reads: AtomicUsize::new(0),
+            archive: None,
             id: None,
             length: OnceLock::new(),
         };
@@ -2537,6 +2758,126 @@ mod queue_tests {
         assert_eq!(unsafe { &*file.cast::<Instance<File>>() }.state.readers.lock().unwrap().len(), 2);
         release::<File>(file.cast());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn shadow_advance_only_links_siblings_before_the_fence() {
+        let path = std::env::temp_dir().join(format!("larp-two-ranges-{}", std::process::id()));
+        std::fs::write(&path, [1u8; 16384]).unwrap();
+        let state = File::new(std::fs::File::open(&path).unwrap(), None, None);
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), state);
+        let req = |offset| QueuedRequest::new(Request {
+            options: 0, destination: std::ptr::null_mut(), _page_offset: 0, destination_size: 4,
+            source: file.cast_const(), offset, source_size: 4, intermediate_size: 0, tag: 0,
+            name: std::ptr::null(),
+        });
+        for (fence, busy, links) in [(4,true,false),(5,false,false),(5,true,true)] {
+            let mut l = Lane::new(0, 10);
+            let mut head = req(0);
+            for (n, offset) in [(1, 4), (2, 8192), (3, 8), (4, 8196)] {
+                l.reads.push_back((n, req(offset), Stamp::now(), None));
+            }
+            let status = Instance::create(Object::new("dstorage status array", &STATUS_VTABLE),
+                StatusArray { entries: Box::new([AtomicI32::new(E_PENDING)]) });
+            l.statuses.push_back((fence, Status { array: status.cast(), index: 0, submitted: Stamp::now() }));
+            l.share_ranges(&mut head, 0, busy);
+            let same = |i: usize, j: usize| Arc::ptr_eq(l.reads[i].1.block.as_ref().unwrap(),
+                                                        l.reads[j].1.block.as_ref().unwrap());
+            assert!(same(0,2));
+            assert_eq!(l.reads[1].1.block.is_some(), links);
+            assert_eq!(l.reads[3].1.block.is_some(), links);
+            if links { assert!(same(1,3) && !same(0,1)); }
+            drop(l);
+        }
+        release::<File>(file.cast());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn shadow_group_keeps_exact_offsets_and_falls_back_after_eof() {
+        let path = std::env::temp_dir().join(format!("larp-grouped-{}", std::process::id()));
+        std::fs::write(&path, b"abcdefghijklmnop").unwrap();
+        let mut state = File::new(std::fs::File::open(&path).unwrap(), None, None);
+        state.paired = true;
+        state.extra_limit = 3;
+        state.no_readers.store(false, Ordering::Relaxed);
+        let readers: Vec<_> = (0..5).filter_map(|_| state.reader()).collect();
+        assert_eq!(readers.len(),3);
+        state.readers.lock().unwrap().extend(readers);
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), state);
+        let req = |offset| Request {
+            options: 0, destination: std::ptr::null_mut(), _page_offset: 0, destination_size: 4,
+            source: file.cast_const(), offset, source_size: 4, intermediate_size: 0, tag: 0,
+            name: std::ptr::null(),
+        };
+        let mut lane = Lane::new(0, 10);
+        let mut head = QueuedRequest::new(req(4));
+        for (i,off) in [0,8,12,16].into_iter().enumerate() {
+            lane.reads.push_back((1+i as u64,QueuedRequest::new(req(off)),Stamp::now(),None));
+        }
+        lane.share_ranges(&mut head,0,false);
+        let b = head.block.as_deref();
+        assert!(b.is_some());
+        // One out-of-range sibling cannot poison the earlier valid request.
+        assert_eq!(&*read_file_source(&head,b).unwrap(), b"efgh");
+        assert!(matches!(read_file_source(&req(16),b), Err(END_OF_FILE)));
+        let good = batch::Block::new(batch::Range::new(0,16).unwrap());
+        assert_eq!(&*read_file_source(&req(12),Some(&good)).unwrap(), b"mnop");
+        assert_eq!(&*read_file_source(&req(4),Some(&good)).unwrap(), b"efgh");
+        drop((lane,head));
+
+        // No cross-file or memory sharing, and no work across a status
+        // barrier. Cancelling the first request must leave its sibling usable.
+        let alt = File::new(std::fs::File::open(&path).unwrap(), None, None);
+        let other = Instance::create(Object::new("dstorage file", &FILE_VTABLE), alt);
+        let mut lane = Lane::new(0, 10);
+        let mut first = QueuedRequest::new(req(0));
+        let submissions = [
+            (1, Request { source: other.cast_const(), ..req(4) }),
+            (2, Request { options: MEMORY_SOURCE, ..req(4) }),
+            (3, req(4)),
+            (5, req(8)),
+        ];
+        for (seq, r) in submissions {
+            lane.reads.push_back((seq, QueuedRequest::new(r), Stamp::now(), None));
+        }
+        let status = Instance::create(Object::new("dstorage status array", &STATUS_VTABLE),
+            StatusArray { entries: Box::new([AtomicI32::new(E_PENDING)]) });
+        lane.statuses.push_back((4, Status { array: status.cast(), index: 0, submitted: Stamp::now() }));
+        lane.share_ranges(&mut first, 0, true);
+        assert!(first.block.is_some());
+        assert_eq!(lane.reads.iter().map(|r| r.1.block.is_some()).collect::<Vec<_>>(),
+            [false, false, true, false]);
+        drop(first);
+        let sibling = &lane.reads[2].1;
+        assert_eq!(&*read_file_source(sibling, sibling.block.as_deref()).unwrap(), b"efgh");
+        assert_eq!(lane.statuses[0].1.entry().load(Ordering::Acquire), E_PENDING);
+        drop(lane);
+        release::<File>(other.cast());
+        release::<File>(file.cast());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn shadow_pair_reuses_one_extra_and_preserves_source_bytes() {
+        let path = std::env::temp_dir().join(format!("larp-pair-{}", std::process::id()));
+        std::fs::write(&path, b"abcdefghijklmnop").unwrap();
+        let mut state = File::new(std::fs::File::open(&path).unwrap(), None, None);
+        state.paired = true;
+        state.no_readers.store(false, Ordering::Relaxed);
+        let other = state.reader().unwrap();
+        assert_ne!(other.as_raw_handle(), state.file.as_raw_handle());
+        assert!(state.reader().is_none());
+        let mut bytes = [0; 4];
+        read_exact_at(&other, &mut bytes, 7).unwrap();
+        assert_eq!(&bytes, b"hijk");
+        read_exact_at(&state.file, &mut bytes, 0).unwrap();
+        assert_eq!(&bytes, b"abcd");
+        state.readers.lock().unwrap().push(other);
+        let recycled = state.reader().unwrap();
+        assert!(state.reader().is_none());
+        drop((recycled, state));
+        std::fs::remove_file(path).unwrap();
     }
 
     /// Only a drive known not to seek reads side by side: one that seeks,
@@ -2591,6 +2932,11 @@ mod queue_tests {
             file: std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap(),
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
+            paired: false,
+            extra_limit: 1,
+            extra_opened: AtomicUsize::new(0),
+            active_reads: AtomicUsize::new(0),
+            archive: None,
             id: None,
             length: OnceLock::new(),
         };

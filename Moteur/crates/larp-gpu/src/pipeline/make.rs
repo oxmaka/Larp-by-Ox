@@ -40,6 +40,8 @@ use super::host::{GraphicsState, HostPipeline};
 
 mod hydrate;
 
+static EXTRA_PIXELS: OnceLock<crate::warm_policy::PixelWarmup> = OnceLock::new();
+
 /// What a host pipeline is made from, and the host pipeline once made.
 pub(crate) struct Pending {
     shaders: Vec<Arc<Shader>>,
@@ -179,6 +181,14 @@ impl Pending {
         // foliage/clouds while workers rebuild them.
         let keep_quad = !compute && keeps_quad_variant(self.base.is_some(), QUAD_COMMIT_LOW.load(Ordering::Relaxed));
         let keep_resident = compute || keep_quad || keep_graphics_pipelines() || keep_for_draws;
+        // This driver's 11.4 s restore was a disk hit. Record a successful
+        // live object separately from scheduling and the on-disk blob count.
+        let track = self.key == "b34cfff983f81cec32e7e0b06c80caea"
+            && larp_core::shadow_pc::watching();
+        let startup = track && holding_input() && self.asked.load(Ordering::Relaxed) == u64::MAX;
+        if track && !keep_resident {
+            tracing::info!("Shadow V11 pso target=deferred startup={}", startup);
+        }
         let warming = self.needs_blob_only(keep_resident);
         if warming && !super::blobs::can_keep_blobs() && self.leave_unmade() {
             notify_done();
@@ -202,6 +212,10 @@ impl Pending {
             }
             let _ = self.made.set(made);
             self.done.store(true, Ordering::SeqCst);
+            if track {
+                let state = if self.made.get().is_some_and(Option::is_some) { "live" } else { "failed" };
+                tracing::info!("Shadow V11 pso target={} startup={}", state, startup);
+            }
         } else {
             RELEASED.fetch_add(1, Ordering::Relaxed);
             drop(made);
@@ -302,7 +316,29 @@ impl Pending {
         INITIAL.call_once(refresh_drawn_commit_guard);
         !DRAWN_COMMIT_LOW.load(Ordering::Relaxed)
             && ((keep_lasting_pipelines_enabled() && self.blocks_draw())
-                || (keep_drawn_pipelines_enabled() && drawn_before(&self.key)))
+                || (keep_drawn_pipelines_enabled() && (drawn_before(&self.key) || self.warm_related_pixel())))
+    }
+
+    /// During the startup hold only, also prepare a bounded number of state
+    /// variants of pixel shaders seen in long waits. The normal cache/driver
+    /// identity, worker queue, demand path and mandatory waits are unchanged.
+    fn warm_related_pixel(&self) -> bool {
+        use crate::warm_policy::PixelWarmup;
+        let extra = EXTRA_PIXELS.get_or_init(|| {
+            let raw = std::env::var("LARP_PSO_WARM_PIXELS").unwrap_or_default();
+            let list = PixelWarmup::new(&raw);
+            if list.len() != 0 {
+                tracing::info!(pixels = list.len(), "pipelines: targeted warmup (LARP_PSO_WARM_PIXELS)");
+            }
+            list
+        });
+        if extra.len() == 0 || !holding_input() || self.base.is_some()
+            || self.asked.load(Ordering::Relaxed) != u64::MAX
+        {
+            return false;
+        }
+        let Some(pixel) = self.shaders.iter().find(|s| s.stage == "pixel") else { return false };
+        extra.reserve(&pixel.hash, || (avail_phys_bytes(), commit_headroom()))
     }
 
     /// Its shaders with the title's names for them, from their containers
@@ -991,6 +1027,9 @@ fn wait_for(p: &Arc<Pending>, frame: u64) {
                 made_by_this_thread = here,
                 compute = p.computes(),
                 lasting = p.lasting(),
+                blocks_draw = p.blocks_draw(),
+                grace_used = p.dropped_once.load(Ordering::Relaxed),
+                was_disk_only = p.warmed.load(Ordering::Relaxed),
                 shaders = ?p.shaders,
                 nth,
                 frame,
@@ -1788,6 +1827,7 @@ fn progress() {
                     tracing::info!(
                         made,
                         resident_graphics = KEPT_FOR_DRAWS.load(Ordering::Relaxed),
+                        extra_pixel_reservations = EXTRA_PIXELS.get().map_or(0, |p| p.reservations()),
                         loaded_with_blob = super::blobs::LOADED.load(Ordering::Relaxed),
                         skipped_with_blob = super::blobs::PASSED_OVER.load(Ordering::Relaxed),
                         created_without_blob = super::blobs::MADE.load(Ordering::Relaxed),

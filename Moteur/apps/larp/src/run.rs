@@ -77,6 +77,9 @@ pub fn run(
     }
 
     let title_dir = exe.parent().unwrap_or(Path::new("."));
+    if execute {
+        larp_core::shadow_pc::preheat::start(title_dir, &cfg);
+    }
     // A missing manifest leaves id 0 and no storage quota.
     let manifest =
         std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
@@ -285,6 +288,7 @@ pub fn run(
     // Every thread's stack when the title stops for good (the stall observer).
     larp_hle::modules::d3d12x::stacks_at_stall(larp_loader::dump_stacks);
     larp_core::phase::init();
+    larp_core::shadow_pc::init();
     larp_core::flight::init();
     larp_loader::start_rea_profiler(image.base(), image.info().size_of_image as usize);
     #[cfg(feature = "diagnostics")]
