@@ -98,6 +98,7 @@ const DATA_SOURCES: &[&str] = &[
     "emit/by_hash/idle_lds_reads.rs",
     "emit/by_hash/idle_raw_loads.rs",
     "emit/by_hash/lds_bytes.rs",
+    "emit/by_hash/local_wave_body.rs",
     "emit/by_hash/loops_open.rs",
     "emit/by_hash/ordered_views.rs",
     "emit/by_hash/own_barriers.rs",

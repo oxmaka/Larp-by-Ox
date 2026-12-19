@@ -44,7 +44,7 @@ function Save-OxDownload([string]$Address,[string]$To,[string]$Label) {
         try {
             Send-Ox "Téléchargement de $Label" 0
             $client.Timeout = [TimeSpan]::FromSeconds(90)
-            $client.DefaultRequestHeaders.UserAgent.ParseAdd('Larp-by-Ox/11.0')
+            $client.DefaultRequestHeaders.UserAgent.ParseAdd('Larp-by-Ox/11.2')
             $response = $client.GetAsync($Address,[Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
             $null = $response.EnsureSuccessStatusCode()
             if ($response.RequestMessage.RequestUri.Scheme -ne 'https') { throw 'Redirection HTTPS incorrecte.' }
@@ -127,6 +127,14 @@ function Install-OxComponents([string]$Manifest,[string]$EngineDir,[bool]$UseCom
                     if ($item.name -notmatch '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]+$') { throw 'Nom de composant incorrect.' }
                     $file = Join-Path $dest $item.name
                     if (Test-OxHash $file $item.hash) { continue }
+                    # Réutiliser uniquement les composants V11 qui ont la bonne empreinte.
+                    $old=Join-Path (Split-Path -Parent $EngineDir) 'bin'
+                    if ($g.dest -ne '.') { $old=Join-Path $old $g.dest }
+                    $old=Join-Path $old $item.name
+                    if (Test-OxHash $old $item.hash) {
+                        Copy-OxFile $old $file $item.hash
+                        continue
+                    }
                     $part=Join-Path $stage $item.name
                     if ($g.archiveHash) {
                         if (!$zip) {

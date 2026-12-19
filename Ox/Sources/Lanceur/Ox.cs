@@ -13,10 +13,10 @@ using System.Threading.Tasks;
 using System.Linq;
 [assembly: AssemblyTitle("Larp by Ox")]
 [assembly: AssemblyProduct("Larp by Ox")]
-[assembly: AssemblyDescription("Lanceur V11 pour LARP 0.6.3")]
+[assembly: AssemblyDescription("Lanceur V11.2 pour LARP 0.6.3")]
 [assembly: AssemblyCompany("Ox")]
-[assembly: AssemblyVersion("11.0.0.0")]
-[assembly: AssemblyFileVersion("11.0.0.0")]
+[assembly: AssemblyVersion("11.2.0.0")]
+[assembly: AssemblyFileVersion("11.2.0.0")]
 
 namespace Ox {
 internal static class Start {
@@ -46,7 +46,7 @@ internal sealed class OxButton : Button {
     protected override void OnPaint(PaintEventArgs e) {
         e.Graphics.Clear(Skin.Bg);
         e.Graphics.ScaleTransform(Width/(float)Skin.Buttons[Key].Width,Height/(float)Skin.Buttons[Key].Height);
-        Skin.Button(e.Graphics,Key,hover,Focused&&ShowFocusCues,Enabled,app.Mode,app.Compat,app.Busy);
+        Skin.Button(e.Graphics,Key,hover,Focused&&ShowFocusCues,Enabled,app.Mode,app.Compat,app.Busy,app.CheckedOption(Key));
     }
     protected override void OnMouseEnter(EventArgs e){hover=true;Invalidate();base.OnMouseEnter(e);}
     protected override void OnMouseLeave(EventArgs e){hover=false;Invalidate();base.OnMouseLeave(e);}
@@ -54,7 +54,7 @@ internal sealed class OxButton : Button {
 internal sealed class Launcher : Form {
     readonly string files=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Programme");
     readonly string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Larp by Ox","V11");
-    readonly OxButton[] actions = new OxButton[8];
+    readonly OxButton[] actions = new OxButton[12];
     readonly TextBox path = new TextBox();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly ToolTip hint = new ToolTip();
@@ -65,6 +65,8 @@ internal sealed class Launcher : Form {
     long offset;
     int tick, progress, mode=2;
     bool compat=true, busy;
+    readonly bool[] trials = {true,true,false};
+    public bool CheckedOption(int id) {return id>=8 && id<=10 && trials[id-8];}
     DateTime began;
     public bool Busy { get { return busy; } }
     public bool Compat { get { return compat; } }
@@ -72,7 +74,7 @@ internal sealed class Launcher : Form {
     int Px(int v) { return (int)Math.Round(v*scale); }
     Rectangle Area(Rectangle r) { return new Rectangle(Px(r.X),Px(r.Y),Px(r.Width),Px(r.Height)); }
     public Launcher() {
-        Text="Larp by Ox   •   V11";
+        Text="Larp by Ox   •   V11.2   •   Moteur Wave32";
         AutoScaleMode=AutoScaleMode.None; BackColor=Skin.Bg;
         MaximizeBox=false; FormBorderStyle=FormBorderStyle.FixedSingle;
         StartPosition=FormStartPosition.CenterScreen;
@@ -84,18 +86,20 @@ internal sealed class Launcher : Form {
         hero=new Bitmap(Px(Skin.W),Px(144));
         using(var g=Graphics.FromImage(hero)){ g.ScaleTransform(scale,scale);Skin.Quality(g);Skin.Banner(g); }
         Directory.CreateDirectory(home);
-        string cfg=Path.Combine(home,"Choix.txt");
+        string cfg=Path.Combine(home,"Choix-essai-11-2.txt");
+        if(!File.Exists(cfg))cfg=Path.Combine(home,"Choix.txt");
         if(File.Exists(cfg)){
             var line=File.ReadAllLines(cfg);
             if(line.Length>=2){mode=line[0]=="3"?3:2;compat=line[1]!="0";}
         }
         var dir=Path.Combine(home,"Diagnostics");
-        if(Directory.Exists(dir))lastZip=Directory.GetFiles(dir,"V11-*.zip").OrderByDescending(x=>File.GetLastWriteTimeUtc(x)).FirstOrDefault();
+        if(Directory.Exists(dir))lastZip=Directory.GetFiles(dir,"V11.2-*.zip").OrderByDescending(x=>File.GetLastWriteTimeUtc(x)).FirstOrDefault();
         path.AccessibleName="Dossier du jeu";
         path.BorderStyle=BorderStyle.None;path.BackColor=Skin.C(0x171d28);path.ForeColor=Skin.Text;
         path.TabIndex=0;path.Font=new Font("Segoe UI",14*scale,FontStyle.Regular,GraphicsUnit.Pixel);
         path.SetBounds(Px(44),Px(194)+(Px(45)-path.PreferredHeight)/2,Px(490),path.PreferredHeight);
-        string game=Path.Combine(home,"game-dir.txt");
+        string game=Path.Combine(home,"jeu-112.txt");
+        if(!File.Exists(game))game=Path.Combine(home,"game-dir.txt");
         if(File.Exists(game))path.Text=File.ReadAllText(game).Trim();
         path.Enter += delegate { if (placeholder){ path.Clear();placeholder=false;path.ForeColor=Skin.Text; } };
         path.Leave += delegate { Cue(); };
@@ -112,11 +116,15 @@ internal sealed class Launcher : Form {
             button.Click+=ClickAction;Controls.Add(button);actions[i]=button;
         }
         hint.SetToolTip(actions[3],"Option de la V11. Décoche pour utiliser Streamline sans module tiers si ta carte le permet.");
-        hint.SetToolTip(actions[4],"Facultatif. Prépare les pipelines connus sans lancer une partie.");
+        hint.SetToolTip(actions[4],"Prépare le cache séparé de la V11.2. À faire une fois avant de jouer.");
         hint.SetToolTip(actions[7],"Enregistre une copie du dernier bilan et des informations techniques. Aucun envoi automatique.");
+        hint.SetToolTip(actions[8],"Essaie une autre méthode de calcul des ombres du soleil. Le moteur Wave32 reste actif dans les deux cas.");
+        hint.SetToolTip(actions[9],"Adapte les lectures à la RAM disponible. Les blocs repérés en jeu servent au lancement suivant.");
+        hint.SetToolTip(actions[10],"Réduit les performances. Active cette mesure uniquement pour un diagnostic.");
+        hint.SetToolTip(actions[11],"Ouvre les journaux bruts, à garder privés. Le diagnostic peut être exporté séparément.");
         hint.SetToolTip(path,"Sélectionne le dossier du jeu ou dépose-le ici.");
         AcceptButton=actions[5];
-        timer.Interval=140;timer.Tick+=delegate {tick++;if((tick%7)==0) CheckLog();Invalidate(Area(new Rectangle(26,430,658,13)));};
+        timer.Interval=140;timer.Tick+=delegate {tick++;if((tick%7)==0) CheckLog();Invalidate(Area(new Rectangle(26,506,658,13)));};
         FormClosing+=delegate(object sender,FormClosingEventArgs e){
             if(busy && e.CloseReason==CloseReason.UserClosing){
                 e.Cancel=true;WindowState=FormWindowState.Minimized;
@@ -134,20 +142,21 @@ internal sealed class Launcher : Form {
     void SetPath(string p){placeholder=false;path.ForeColor=Skin.Text;path.Text=p;path.SelectionStart=path.TextLength;path.ScrollToCaret();Ready();}
     void Ready(){
         if(busy)return;
-        SetStatus(Game().Length==0?"Sélectionne le dossier du jeu pour commencer.":"Prêt à vérifier les composants et démarrer.",0,false);
+        SetStatus(Game().Length==0?"Sélectionne le dossier du jeu pour commencer.":"Premier lancement ? Prépare les shaders, puis clique sur Jouer.",0,false);
     }
     void SetStatus(string s,int percent,bool isError) {
-        status=s;progress=percent;error=isError;Invalidate(Area(new Rectangle(15,426,682,121)));
+        status=s;progress=percent;error=isError;Invalidate(Area(new Rectangle(15,502,682,121)));
     }
     void RefreshButtons(){
         for(int i=0;i<actions.Length;i++){
-            actions[i].Enabled=i==6 || (i==7?!busy&&File.Exists(lastZip):!busy);
+            actions[i].Enabled=i==6 || i==11 || (i==7?!busy&&File.Exists(lastZip):!busy);
             actions[i].Invalidate();
         }
         actions[3].AccessibleName=Skin.Names[3]+(compat?" activé":" désactivé");
         actions[1].AccessibleName="DLSS ×2"+(mode==2?" sélectionné":"");
         actions[2].AccessibleName="DLSS ×3"+(mode==3?" sélectionné":"");
         actions[5].AccessibleName="Jouer en ×"+mode;
+        for(int i=8;i<=10;i++)actions[i].AccessibleName=Skin.Names[i]+(CheckedOption(i)?" oui":" non");
         path.ReadOnly=busy;path.AllowDrop=!busy;
     }
     protected override void OnPaint(PaintEventArgs e){
@@ -170,14 +179,22 @@ internal sealed class Launcher : Form {
             } else if(id==1||id==2||id==3) {
                 if(id==3)compat=!compat;else mode=id+1;
                 Store();RefreshButtons();
-                SetStatus(!compat?"Mode natif. La prise en charge dépend de la carte NVIDIA.":mode==3?"Le ×3 est expérimental. En cas de saccades, essaie le ×2.":"Le profil Fluide de la V11 est sélectionné.",0,false);
+                SetStatus(!compat?"Mode natif. La prise en charge dépend de la carte NVIDIA.":mode==3?"Le ×3 est expérimental. En cas de saccades, essaie le ×2.":"DLSS ×2 sélectionné.",0,false);
             } else if(id==4||id==5) {
                 if(!busy)StartSession(id==4);
             } else if(id==6)Process.Start(new ProcessStartInfo(home){UseShellExecute=true});
             else if(id==7)SaveReport();
+            else if(id==11) {
+                var logs=Path.Combine(home,"logs");
+                Directory.CreateDirectory(logs);
+                Process.Start(new ProcessStartInfo(logs){UseShellExecute=true});
+            } else if(id>=8 && id<=10 && !busy) {
+                trials[id-8]=!trials[id-8];RefreshButtons();
+                SetStatus(id==10 && trials[2]?"Mesure GPU activée. Elle réduit les performances.":!trials.Any(x=>x)?"Moteur 11.2, options désactivées.":(trials[id-8]?"Option activée • ":"Option désactivée • ")+Skin.Names[id],0,false);
+            }
         } catch(Exception ex){Alert(ex.Message);}
     }
-    void Store(){File.WriteAllLines(Path.Combine(home,"Choix.txt"),new[]{mode.ToString(),compat?"1":"0"});}
+    void Store(){File.WriteAllLines(Path.Combine(home,"Choix-essai-11-2.txt"),new[]{mode.ToString(),compat?"1":"0"});}
     void Alert(string msg){
         SetStatus(msg,0,true);
         MessageBox.Show(this,msg,"Larp by Ox",MessageBoxButtons.OK,MessageBoxIcon.Warning);
@@ -217,7 +234,7 @@ internal sealed class Launcher : Form {
         string[] m=line.Split(new[]{'|'},4);
         int n;if (m.Length!=4||m[0]!="OX"||!Int32.TryParse(m[2],out n))return;
         if(m[1]=="RUN"||m[1]=="ZIP"){
-            if(!Regex.IsMatch(m[3],@"^V11-(fluide|triple|preparer)-[0-9-]+$"))return;
+            if(!Regex.IsMatch(m[3],@"^V11\.2-(fluide|triple|preparer)-[0-9-]+$"))return;
             if(m[1]=="RUN"){currentLog=Path.Combine(home,"logs",m[3]+".log");began=DateTime.UtcNow;}
             else {lastZip=Path.Combine(home,"Diagnostics",m[3]+".zip");currentLog=null;}
             return;
@@ -230,10 +247,10 @@ internal sealed class Launcher : Form {
     int Run(string game,int factor,bool useCompat,bool pre){
         foreach(var pair in Integrity.Files){
             string file=Path.Combine(files,pair.Key);
-            if(!File.Exists(file))throw new IOException("Fichier manquant : "+pair.Key+". Extrais le ZIP en entier.");
+            if(!File.Exists(file))throw new IOException("Fichier manquant • "+pair.Key+". Extrais le ZIP en entier.");
             using(var sha=SHA256.Create())using(var stream=File.OpenRead(file)){
                 if(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","")!=pair.Value)
-                    throw new InvalidDataException("Fichier différent de la V11 : "+pair.Key+". Extrais de nouveau le ZIP original.");
+                    throw new InvalidDataException("Fichier modifié dans la V11.2 • "+pair.Key+". Extrais de nouveau le ZIP original.");
             }
         }
         var ps=Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
@@ -241,6 +258,7 @@ internal sealed class Launcher : Form {
             WorkingDirectory=files,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,
             Arguments="-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+Path.Combine(files,"Session.ps1")+"\" -Action "+(pre?"Preparer":"Jouer")+" -Factor "+factor+" -Compat "+(useCompat?1:0)
+                +" -Faces "+(trials[0]?1:0)+" -Lecture "+(trials[1]?1:0)+" -Mesure "+(trials[2]?1:0)
         };
         foreach(string key in si.EnvironmentVariables.Keys.Cast<string>().ToArray())
             if(key.StartsWith("LARP_",StringComparison.OrdinalIgnoreCase))si.EnvironmentVariables.Remove(key);
@@ -266,11 +284,11 @@ internal sealed class Launcher : Form {
                 Alert("Choisis un dossier de jeu existant avec le bouton Parcourir.");return;
             }
             game=Path.GetFullPath(game);Store();
-            if(compat && !pre && !File.Exists(Path.Combine(home,"bin","mfg","MFGUnlocker.dll"))){
-                if(MessageBox.Show(this,"Le mode de compatibilité de la V11 télécharge MFG Unlocker 1.7.3 depuis le projet de dashdogy et le charge dans LARP. C’est un module tiers.\n\nContinuer avec ce module ? Pour utiliser uniquement le mode natif, décoche la case de compatibilité.","Larp by Ox   •   Compatibilité",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+            if(compat && !pre && !File.Exists(Path.Combine(home,"bin-112","mfg","MFGUnlocker.dll"))){
+                if(MessageBox.Show(this,"La V11.2 réutilise MFG Unlocker 1.7.3 ou le télécharge depuis le projet de dashdogy, puis le charge dans LARP. C’est un module tiers.\n\nContinuer avec ce module ? Pour utiliser uniquement le mode natif, décoche la case de compatibilité.","Larp by Ox   •   Compatibilité",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
             }
             preparing=pre;busy=true;reported=false;offset=0;lastError=null;currentLog=null;
-            RefreshButtons();timer.Start();SetStatus("Vérification de la V11…",-1,false);
+            RefreshButtons();timer.Start();SetStatus("Vérification de la V11.2…",-1,false);
             int code=await Task.Run(()=>Run(game,mode,compat,pre));
             if(!reported || code!=0)Alert(lastError??("Démarrage interrompu (code "+code+"). Vérifie le dossier local et les fichiers extraits."));
         } catch(Exception ex){Alert(ex.Message);}

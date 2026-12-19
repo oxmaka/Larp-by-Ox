@@ -238,8 +238,8 @@ if (-not (Test-Path -LiteralPath $exe)) { throw "no ${exe}: this package has no 
 $tool = [bool]$DataRoot
 $dataRoot = if ($tool) { $DataRoot } else { $here }
 
-$gameFile = Join-Path $here 'game-dir.txt'
-if (-not (Test-Path -LiteralPath $gameFile)) { throw 'no game-dir.txt: open launcher.cmd and choose the game folder on its Setup tab (or run configure.cmd)' }
+$gameFile = Join-Path $here 'jeu-112.txt'
+if (-not (Test-Path -LiteralPath $gameFile)) { throw 'jeu-112.txt absent. Ouvre Larp by Ox et choisis le dossier de ton jeu.' }
 $gameDir = (Get-Content -LiteralPath $gameFile -TotalCount 1).Trim()
 # [IO.Path]::Combine, not Join-Path: a game-dir.txt on a drive this PC does not have (removed, or copied from another
 # PC) made Join-Path stop with "Cannot find drive" instead of the message below.
@@ -1511,6 +1511,9 @@ function Clear-ReportMainPrio([string]$EnvIni, [bool]$FromShell, $Overrides = $n
 }
 
 Set-EnvIni (Join-Path $here 'env.ini') $environmentOverrides
+# Ox 11.2 keeps the new translator away from the original pipeline and shader caches.
+$env:LARP_CACHE_DIR = Join-Path $here 'cache-112'
+$env:LARP_PIPELINE_CACHE_DIR = Join-Path $env:LARP_CACHE_DIR 'pipelines'
 # Preserve the explicit recorder count or alias before supplying the CPU-based default.
 if (-not $env:LARP_SUBRENDER_WORKERS -and -not $env:LARP_RECORDER_WORKERS -and
     -not $environmentOverrides.Contains('LARP_SUBRENDER_WORKERS')) {

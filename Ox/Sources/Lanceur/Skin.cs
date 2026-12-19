@@ -6,7 +6,7 @@ using System.Drawing.Text;
 
 namespace Ox {
 internal static class Skin {
-    public const int W=714, H=606;
+    public const int W=714, H=682;
     public static Color C(int x) { return Color.FromArgb(255,(x>>16)&255,(x>>8)&255,x&255); }
     public static Color Bg=C(0x10141d), Panel=C(0x1a202d), Stroke=C(0x354053), Text=C(0xf4f6fb), Note=C(0xb1bbca), Mint=C(0x6aefd4), Deep=C(0x09201f), Dim=C(0x828da0);
     public static void Quality(Graphics g) {
@@ -120,17 +120,19 @@ internal static class Skin {
         }
         Label(g,"Larp",29,24,113,64,44,Text,true);
         Label(g,"by Ox",144,24,149,64,44,Mint,true);
-        Box(g,C(0x1c2a35),C(0x375661),297,44,47,26,7);
-        Label(g,"V11",297,44,47,26,13,Mint,true,true);
+        Box(g,C(0x1c2a35),C(0x375661),297,44,100,26,7);
+        Label(g,"V11.2",297,44,100,26,13,Mint,true,true);
         Label(g,"1080p     /     NVIDIA RTX     /     Windows x64",32,87,370,23,14,Note);
         g.Restore(save);
     }
     public static readonly Rectangle Input=new Rectangle(30,194,518,45);
     public static readonly Rectangle[] Buttons={
         new Rectangle(558,194,126,45),new Rectangle(30,286,321,69),new Rectangle(363,286,321,69),
-        new Rectangle(30,365,654,30),new Rectangle(30,454,250,51),new Rectangle(292,454,392,51),
-        new Rectangle(27,549,144,36),new Rectangle(454,549,230,36)};
-    public static readonly string[] Names={"Parcourir","DLSS ×2","DLSS ×3","Activer MFG Unlocker, module tiers","Préparer les shaders","Jouer","Dossier local","Exporter le diagnostic"};
+        new Rectangle(30,365,654,30),new Rectangle(30,530,250,51),new Rectangle(292,530,392,51),
+        new Rectangle(27,625,144,36),new Rectangle(454,625,230,36),
+        new Rectangle(30,437,189,33),new Rectangle(226,437,230,33),new Rectangle(463,437,221,33),
+        new Rectangle(215,625,215,36)};
+    public static readonly string[] Names={"Parcourir","DLSS ×2","DLSS ×3","Activer MFG Unlocker, module tiers","Préparer les shaders","Jouer","Dossier local","Exporter le diagnostic","Ombres solaires","Chargement anticipé","Mesure GPU détaillée","Ouvrir les logs"};
     public static void Layout(Graphics g,bool path,bool busy,bool error,string message,int progress,int tick) {
         Quality(g);
         Fill(g,Bg,0,144,W,H-144);
@@ -138,18 +140,19 @@ internal static class Skin {
         Box(g,C(0x171d28),Stroke,30,194,518,45,8);
         if (!path)Label(g,"Choisir le dossier contenant MicrosoftGame.config",44,194,493,45,14,Dim);
         Label(g,"Génération d’images",30,246,460,34,16,Text,true);
-        Label(g,"LARP est inclus. Les composants manquants se téléchargent automatiquement.",30,397,655,27,14,Note);
+        Label(g,"Options de jeu et diagnostic",30,401,480,32,16,Text,true);
+        Label(g,"La mesure GPU détaillée réduit les performances. Active-la uniquement pour un diagnostic.",30,474,655,26,13,Note);
         if (busy) {
-            Fill(g,Stroke,30,436,654,3);
+            Fill(g,Stroke,30,512,654,3);
             int start=progress<0?(int)(256*(1+Math.Sin(tick/14.0))):0;
-            Fill(g,Mint,30+start,436,progress<0?142:6.54f*progress,3);
+            Fill(g,Mint,30+start,512,progress<0?142:6.54f*progress,3);
         }
         var color=error?C(0xff9385):busy?Mint:Note;
-        using (var br=new SolidBrush(color))g.FillEllipse(br,31,524,7,7);
-        Label(g,message,48,507,635,39,14,color);
-        Line(g,C(0x293141),30,547,684,547);
+        using (var br=new SolidBrush(color))g.FillEllipse(br,31,600,7,7);
+        Label(g,message,48,583,635,39,14,color);
+        Line(g,C(0x293141),30,623,684,623);
     }
-    public static void Button(Graphics g,int id,bool hover,bool focus,bool enabled,int mode,bool compat,bool busy) {
+    public static void Button(Graphics g,int id,bool hover,bool focus,bool enabled,int mode,bool compat,bool busy,bool check=false) {
         Quality(g);
         float w=Buttons[id].Width,h=Buttons[id].Height;
         var fg=enabled?Text:Dim; var elevated=hover&&enabled?C(0x283344):Panel;
@@ -163,7 +166,13 @@ internal static class Skin {
         } else if (id==3) {
             Box(g,compat?Mint:Panel,compat?Mint:Stroke,1,6,18,18,4);
             if(compat){ Line(g,Deep,5,15,9,19,2);Line(g,Deep,9,19,15,11,2); }
-            Label(g,"Compatibilité V11 avec MFG Unlocker (module tiers)",30,0,w-32,h,14,hover&&enabled?Mint:fg);
+            Label(g,"Compatibilité avec MFG Unlocker (module tiers)",30,0,w-32,h,14,hover&&enabled?Mint:fg);
+        } else if(id>=8 && id<=10){
+            Box(g,check?Mint:Panel,check?Mint:Stroke,1,7,18,18,4);
+            if(check){Line(g,Deep,5,16,9,20,2);Line(g,Deep,9,20,15,12,2);}
+            Label(g,Names[id],28,0,w-28,h,14,hover&&enabled?Mint:fg);
+        } else if(id==11) {
+            Label(g,Names[id],0,0,w,h,14,hover&&enabled?Mint:enabled?Note:Dim,false,true);
         } else if(id>=6){
             var c=hover&&enabled?Mint:enabled?Note:Dim;
             if(id==6) {

@@ -1,5 +1,5 @@
 ﻿# Ce résumé local ne reprend que des valeurs attendues et des horodatages.
-function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
+function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$HairTiles=1) {
     $rows = New-Object 'System.Collections.Generic.List[string]'
     $frames = New-Object 'System.Collections.Generic.List[string]'
     $flags = New-Object 'System.Collections.Generic.List[string]'
@@ -9,7 +9,12 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
     $names = @('simulation','image de base','cadence audio','sortie spatiale','présentation DXGI')
     $flow = '?'
     $pso = $newPso = $made = $learned = $textures = $blur = $sharp = $scale = '?'
-    $warm = 'désactivée par défaut'
+    $warm = 'aucune mesure'
+    $loadWindows=0L
+    $ioTotal=0L
+    $ioPeak=0L
+    $ioWindows=0L
+    $slowFrames=0L
     $batch = $threads = $extra = $perf = '?'
     $details = New-Object 'System.Collections.Generic.List[string]'
     $countIO = $peakPause = 0L
@@ -25,6 +30,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
     $adapt = $requested = $seen = '?'
     $grain = $refl = $vol = '?'
     $gpuRows = New-Object 'System.Collections.Generic.List[string]'
+    $leaders = New-Object 'System.Collections.Generic.List[string]'
     $gpuZones = New-Object 'System.Collections.Generic.List[string]'
     $gpuLong = $slowPlay = $slowPlayRun = $maxSlowRun = 0L
     $playTime = $playFrames = $playN = $playHigh = $playCpu = $worldBig = 0L
@@ -40,6 +46,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
     $hairGpu = New-Object 'System.Collections.Generic.List[string]'
     $extraRows = New-Object 'System.Collections.Generic.List[string]'
     $triple = $threeLate = $advanced = $canceled = $used = 0L
+    $shadows112 = New-Object 'System.Collections.Generic.List[string]'
     $hairMax = 0.0
     $reserve = $mfg = '?'
     [long[]]$sl = [long[]]::new(8)
@@ -59,7 +66,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
     $zone = if ($tz) { 'Paris' } else { 'UTC' }
     $style = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
     foreach ($raw in [IO.File]::ReadLines($Path)) {
-        if ($raw -notmatch 'hair tile shadows|shadow_soft_shadows held|a draw or dispatch waited|MFG Unlocker|fps, |LARP_CARD_TIMES|first settings apply|fixed by the environment|pso_wait_ms_sum|every queued one is made|v11beat|Shadow V11|title-main identified|times between presents|DLSS: feature made|output size this run|frame generation by|frame generation off|frame generation: on') { continue }
+        if ($raw -notmatch 'hair tile shadows|shadow_soft_shadows held|a draw or dispatch waited|MFG Unlocker|fps, |LARP_CARD_TIMES|first settings apply|fixed by the environment|pso_wait_ms_sum|every queued one is made|v11beat|Shadow V11|title-main identified|times between presents|DLSS: feature made|output size this run|frame generation by|frame generation off|frame generation: on|DLSS Frame Generation switched') { continue }
         $line = $raw -replace '\x1b\[[0-9;]*m',''
         if ($line -match 'Shadow V11 grain active=(true|false)') { $grain=$Matches[1]; continue }
         if ($line -match 'Shadow V11 extra ((?:\d{1,15} ){4}\d{1,15})\s*$') {
@@ -124,6 +131,9 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
             $values = $Matches[1]
             [long[]]$x = $values.Split(' ')
             $details.Add($values)
+            $ioWindows++
+            $ioTotal+=$x[8]
+            if ($x[9] -gt $ioPeak) { $ioPeak=$x[9] }
             if ($x[0] -ge 180000) {
                 $countIO++
                 for ($j=1; $j -le 10; $j++) { $add[$j] += $x[$j] }
@@ -147,6 +157,8 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
         if ($line -match 'frame generation by (FSR|MVFG|DLSS|Skodar|DittoSR) at the start, \d+ generated to each frame \(([2-6]x)') {
             $requested = "$($Matches[1]) $($Matches[2])"; continue
         }
+        if ($line -match 'DLSS Frame Generation switched on=true times=([2-6]) .*code=0 result="ok"') { $seen="DLSS $($Matches[1])x"; continue }
+        if ($line -match 'DLSS Frame Generation switched on=false .*code=0 result="ok"') { $seen='off'; continue }
         if ($line -match 'frame generation off at the start') { $requested='off'; continue }
         if ($line -match '(FSR|MVFG|DLSS|Skodar|DittoSR) frame generation: on, \d+ generated to each frame of the title \(([2-6]x)') {
             $seen = "$($Matches[1]) $($Matches[2])"; continue
@@ -180,7 +192,20 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
         }
         if ($line -match 'by what ran \(LARP_CARD_TIMES\), per frame over (\d+) frames: graphics queue ([0-9.]+) ms in \d+ kinds, compute queue ([0-9.]+) ms in \d+ kinds, ([0-9.]+) marks not taken') {
             $gpuZones.Add("$time $($Matches[1]) $($Matches[2]) $($Matches[3]) $($Matches[4])")
-            if ($line -match '; compute 0a5ecfee6b79e13b (\d+\.\d+) \(([0-9.]+), ([0-9.]+)\)') {
+            # Limiter le bilan aux identifiants de shader et aux valeurs numériques.
+            $count=0
+            foreach($m in [regex]::Matches($line,'[:;] (compute|draws: (?:mesh|vertex)) ([a-f0-9]{16})(?: \+ (?:pixel )?([a-f0-9]{16}))?(?: \(compute queue\))? (\d+\.\d+) \(([0-9.]+), ([0-9.]+)\)')) {
+                $category=if ($m.Groups[1].Value -eq 'compute') { 'calcul' } else { 'dessin' }
+                $pixel=if ($m.Groups[3].Success) { $m.Groups[3].Value } else { '-' }
+                $leaders.Add("$time $category $($m.Groups[2].Value) $pixel $($m.Groups[4].Value) $($m.Groups[6].Value)")
+                $count++
+                if ($count -ge 5) { break }
+            }
+            foreach ($m in [regex]::Matches($line,'[:;] compute (0a5ecfee6b79e13b|bc76c37f9fa3672b|12b0005a30bc18a9|191ecaed66eea3b1)( \(compute queue\))? (\d+\.\d+) \(([0-9.]+), ([0-9.]+)\)')) {
+                $which=if ($m.Groups[2].Success) { 'calcul' } else { 'graphique' }
+                $shadows112.Add("$time $($m.Groups[1].Value) $which $($m.Groups[3].Value) $($m.Groups[4].Value) $($m.Groups[5].Value)")
+            }
+            if ($line -match '[:;] compute 0a5ecfee6b79e13b(?: \(compute queue\))? (\d+\.\d+) \(([0-9.]+), ([0-9.]+)\)') {
                 $hairGpu.Add("$time $($Matches[1]) $($Matches[2]) $($Matches[3])")
                 $hairMax = [Math]::Max($hairMax,[double]::Parse($Matches[1],$inv))
             }
@@ -197,6 +222,8 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
         $sample = $Matches[1]
         [long[]]$v = $sample.Split(' ')
         $rows.Add("$time $sample")
+        if ($v[27] -gt 0 -and $v[28] -eq 0) { $loadWindows++ }
+        if ($v[26] -gt 0 -and ($v[27]+$v[28]+$v[29]+$v[30]) -eq 0 -and $v[1] -gt 0 -and $v[1] -le 1500 -and $v[8]*1000 -lt $v[1]*10) { $slowFrames++ }
         $anyGen += $v[18]
         if ($v[0] -lt 180000) {
             $earlyN++
@@ -297,7 +324,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
         }
     }
     $summary = @(
-        "LARP 0.6.3 | V11 | $Mode | heures de fin des relevés en heure de $zone",
+        "LARP 0.6.3 | V11.2 | $Mode | heures de fin des relevés en heure de $zone",
         "Mode optimisé détecté $fair | suivi détecté $watch | adaptation $adapt | chargement V11 $flow | priorité initiale $prio | limite $cap",
         "Sortie $size | DLSS $dlss | relevés V11 $($rows.Count) | lignes V11 incomplètes $invalid"
     )
@@ -310,17 +337,21 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
         "Avant 180 s du suivi | relevés $earlyN | file max $earlyQ µs | lectures $earlyReads | via des accès auxiliaires $($earlyReads-$earlyMain) | erreurs $earlyErrors",
         'Le signe ? indique une mesure absente. La durée en file concerne une tâche et ne mesure pas la durée du freeze.'
     )
+    if ($ioWindows) {
+        $summary += "Session entière dès le début du suivi | attente du monde estimée $(($ioTotal/1e6).ToString('0.00',$inv)) s | maximum $(($ioPeak/1e6).ToString('0.00',$inv)) s | fenêtres avec attente hors menu $loadWindows"
+        $summary += "Session entière | relevés de jeu seul sous 10 images de base par seconde $slowFrames | intervalles de plus de 1,5 s exclus"
+    }
     $summary += "Mode $wantType demandé | code DLSS relevé $perf ($wantQuality attendu) | travailleurs $threads | regroupement $batch | accès auxiliaires plafonnés à $extra sur volume inconnu"
     $summary += "Image au premier réglage | reflets $refl | calcul volumétrique déplafonné $vol | filtre de luminance HDR actif $grain"
     $summary += "Ombres au démarrage | écran $screen | douces $soft | soleil RT $sun | cheveux $tiles"
-    $wantedTiles = if ($Mode -eq 'cheveux') { 'LARP' } else { 'jeu' }
+    $wantedTiles = if ($HairTiles -eq 1) { 'LARP' } else { 'jeu' }
     if ($screen -ne '0' -or $soft -ne 'low' -or $tiles -ne $wantedTiles) { $summary += 'Réglages des ombres à vérifier dans le journal.' }
     $summary += "Pipeline ciblé b34cfff9 | état $resident | pendant le préchargement $startup | attentes de pipelines détaillées $($slowPso.Count)"
     if ($extraRows.Count) {
         $summary += "Lectures anticipées sur la session | blocs lus $advanced | utilisés au moins une fois $used | échecs ou repli $canceled"
     } else { $summary += 'Mesures de lecture anticipée absentes.' }
     if ($hairGpu.Count) {
-        $summary += "Masque des cheveux | présent parmi les opérations les plus longues dans $($hairGpu.Count) relevés sur $($gpuZones.Count) | maximum des moyennes $($hairMax.ToString('0.00',$inv)) ms par image"
+        $summary += "Masque des cheveux | chronométré dans $($hairGpu.Count) relevés sur $($gpuZones.Count) | maximum des moyennes $($hairMax.ToString('0.00',$inv)) ms par image"
     } elseif ($gpuZones.Count) { $summary += 'Masque des cheveux absent des opérations listées. Son coût reste inconnu.' }
     if ($grain -ne 'true') { $summary += 'Filtre HDR non confirmé. La netteté doit être active sur la sortie DLSS HDR.' }
     if (($refl -ne 'medium' -or $vol -ne 'off')) { $summary += 'Vérifier les reflets et les effets volumétriques dans le journal.' }
@@ -489,7 +520,15 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode) {
         $summary += @('','Attentes détaillées de pipelines en jeu','heure_fin attente_ms uniquement_sur_disque identifiant') + $slowPso.ToArray()
     }
     if ($hairGpu.Count) {
-        $summary += @('','Masque des ombres des cheveux, fenêtres où il figure parmi les plus coûteux','heure_fin moyenne_ms_par_image passages_par_image plus_long_ms') + $hairGpu.ToArray()
+        $summary += @('','Masque des ombres des cheveux, fenêtres avec mesure disponible','heure_fin moyenne_ms_par_image passages_par_image plus_long_ms') + $hairGpu.ToArray()
+    }
+    if ($shadows112.Count) {
+        $summary += @('','Calculs des ombres mesurés, par file. Un identifiant absent ne vaut pas zéro.',
+            'Cheveux 0a5ecfee6b79e13b | général bc76c37f9fa3672b | rayons 12b0005a30bc18a9 | cascades 191ecaed66eea3b1',
+            'heure_fin shader file moyenne_ms_par_image passages_par_image plus_long_ms') + $shadows112.ToArray()
+    }
+    if ($leaders.Count) {
+        $summary += @('','Opérations GPU parmi les plus longues, au plus cinq reconnues par relevé','heure_fin type shader pixel moyenne_ms_par_image plus_long_ms') + $leaders.ToArray()
     }
     if ($gpuRows.Count) {
         $summary += @('','Fenêtres du moteur, session entière', 'heure_fin base_ips image_ms préparation_ms attente_gpu_ms dessins') + $gpuRows.ToArray()

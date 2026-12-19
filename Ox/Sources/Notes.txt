@@ -1,11 +1,50 @@
-﻿Larp by Ox • V11 • Édition Windows x64 du 18 décembre 2026
+﻿Larp by Ox 11.2  •  19 décembre 2026  •  Windows x64
 
-Le moteur est la compilation Windows de la V11 basée sur larp-more-better
-0.6.3. Son empreinte SHA-256 est indiquée dans SHA256SUMS.txt. Cette
-édition reprend les réglages 1080p du profil Fluide et du test Triple.
-Les améliorations de cette distribution portent sur le démarrage,
-l’installation locale des composants, la sélection du multiplicateur,
-la préparation du cache et l’export local du bilan.
+BASE ET MODIFICATIONS
+
+Le code part du moteur Larp by Ox V11 basé sur larp-more-better 0.6.3.
+Référence publique 43f3f35a013428f165d113e10af840bd5a08767a
+https://github.com/oxmaka/Larp-by-Ox/tree/v11.0.0/Moteur
+
+• Adaptation du travail de motixo, projet Vodka, proposition 1850
+  https://github.com/skuza-oss/vodka/pull/1850
+  Sur les hôtes Wave32, trois calculs de masque traitent leur boucle
+  principale par groupes de 32. Les réductions et les échanges de fin
+  conservent le comportement sur 64 voies. Les limites sont définies
+  dans local_wave_body.rs, par identifiant de shader. La clé inclut
+  ces limites. Le changement de traducteur peut déclencher une nouvelle
+  compilation.
+• Ombres solaires utilise CS_ShadowRenderTiledCascades, identifiant
+  191ecaed66eea3b1. Source fournie avec Vodka 0.7.7, révision
+  6a4f304a73eb96a7ba3504a956ec93f4d6527614. Crédits à jstBRA,
+  ly05010419 et aux contributeurs de LARP et de Vodka. Ce shader
+  calcule les ombres par tuiles. Quatre fichiers DXIL correspondent à
+  un seul programme, avec deux tailles de tas et deux optimisations.
+  Le moteur sélectionne la variante compatible. La lecture du dossier
+  ne garantit pas une exécution réussie de chaque passe.
+• « Mesure GPU détaillée » réduit les performances et est décochée
+  par défaut. Les indicateurs de durée GPU suivent les trois masques et les cascades,
+  y compris hors des quarante premiers, quand la mesure est activée.
+  Les temps par file ne s’additionnent pas. Les fenêtres non mesurées
+  ne représentent pas des durées nulles. Le diagnostic comprend
+  les délais de synchronisation DLSS avec ou sans nom de contexte.
+• Le cache de la V11.2 importe une seule fois les descriptions des
+  pipelines, les conteneurs de shaders sources et les indices de lecture
+  disponibles sur ce PC. Aucun binaire de pilote n’est importé.
+  Les composants de la V11 ne sont réutilisés qu’après vérification.
+• Sortie 1920 × 1080, DLSS à 87,5 %, textures complètes, netteté 0,2,
+  plafond de 30 images de base par seconde. Le ×2 et le ×3 ne sont
+  pas garantis sur chaque carte. La simulation et le script de mission
+  n’ont pas été modifiés.
+
+VÉRIFICATIONS
+
+Le moteur a été compilé pour x86_64-pc-windows-msvc avec Rust 1.98.1,
+Clang 19 et LLD. La bibliothèque du traducteur a réussi 471 tests.
+Sept sont ignorés par la suite de tests. Les 14 tests des sources et
+des clés de traduction ont réussi. Les tests de lancement ont utilisé
+un moteur simulé et des journaux rejoués. Aucun essai en jeu sur
+Windows ou sur une RTX A4500 n’a été réalisé lors de la fabrication.
 
 Le moteur et les scripts LARP amont conservent leurs mentions et leurs
 licences, notamment GNU GPL version 3 ou ultérieure. Le code du lanceur
@@ -16,40 +55,19 @@ gardent leurs propres licences. Les noms de produits appartiennent à leurs
 
 CONTENU POUR LES DÉVELOPPEURS
 
-Moteur-V11.zip contient le projet Rust complet de la V11, ses dépendances
-intégrées, les versions verrouillées dans Cargo.lock et les modifications
-par rapport au code 0.6.3 dans modifications.patch. Le correctif est déjà
-appliqué dans le dossier Moteur. Le sous-dossier packaging y contient les
-outils amont. Pour cette édition, le lanceur actif est celui de Lanceur.
+Moteur-112.zip contient les sources de cette compilation et les deux
+fichiers HLSL sous Ombres. Le dossier Lanceur contient le code C# et
+Programme contient les scripts exécutés. Pour reconstruire dans un
+dossier neuf avec Visual Studio Build Tools C++, SDK Windows et Rust
+1.98.1 avec la cible x86_64-pc-windows-msvc, depuis Sources, exécuter
 
-Lanceur contient les sources C# du lanceur Windows, l’icône, le manifeste
-et la table des empreintes. Programme contient les sources PowerShell et
-les fichiers de configuration utilisés tels quels par le lanceur. La liste
-des composants vérifiés est dans Programme\Composants.json.
-
-RECONSTRUIRE SUR WINDOWS, FACULTATIF
-
-Ferme le lanceur. Dans Windows PowerShell x64, place-toi dans ce dossier
-Sources, puis exécute la commande adaptée à ton besoin. Le script crée
-une copie indépendante dans un nouveau dossier. Il affiche son chemin
-à la fin et conserve la distribution d’origine. Utilise un chemin court.
-
-Pour le seul lanceur, avec le compilateur C# 5 du .NET Framework 4.7.2+
-    .\Reconstruire.ps1 -Sortie C:\OxDev
-
-Pour le moteur et le lanceur, installe d’abord Rust stable MSVC x64, les
-outils de développement C++ de Visual Studio avec MSVC x64 et un SDK
-Windows récent. Ouvre un terminal de développement x64. Cargo télécharge
-les dépendances absentes. Prévois assez de place pour la compilation.
     .\Reconstruire.ps1 -AvecMoteur -Sortie C:\OxBuild
 
-Si tu modifies le moteur, replace le dossier Moteur modifié et les
-informations sur tes modifications dans Moteur-V11.zip avant la commande.
-Le script reconstruit alors le binaire, met à jour son empreinte dans
-Session.ps1, régénère Integrity.cs et compile le lanceur. Les empreintes
-varient selon les chemins, les versions des outils et les modifications.
-Le lanceur fourni a été construit avec Roslyn, le profil .NET Framework
-4.7.2, C# 5 et la cible Windows GUI x64 en mode optimisé.
+Sans -AvecMoteur, seul le lanceur est recompilé. Les variantes DXIL
+restent celles du ZIP. Pour les recompiler, extraire Moteur-112.zip et
+utiliser Ombres\Compiler.ps1 avec DXC v1.10.2611. Remplacer les fichiers
+de Programme\Ombres puis reconstruire le lanceur pour réindexer les
+empreintes. Le lanceur fourni cible .NET Framework 4.7.2 avec Roslyn.
 
 COMPOSANTS TIERS
 

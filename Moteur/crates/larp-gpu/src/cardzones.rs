@@ -948,7 +948,15 @@ pub(crate) fn report() {
     }
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     let heaviest: Vec<String> =
-        all.iter().take(40).map(|(ms, n, longest, name)| format!("{name} {ms:.3} ({n:.1}, {longest:.3})")).collect();
+        all.iter().take(40)
+        // Ox 11.2: preserve samples for the four shadow passes even when the new
+        // implementation is fast enough to disappear from the top forty.
+        .chain(all.iter().skip(40).filter(|(_, _, _, label)| {
+            let mut fields = label.split_whitespace();
+            fields.next() == Some("compute") && matches!(fields.next(),
+                Some("0a5ecfee6b79e13b" | "bc76c37f9fa3672b" | "12b0005a30bc18a9" | "191ecaed66eea3b1"))
+        }))
+        .map(|(ms, n, longest, name)| format!("{name} {ms:.3} ({n:.1}, {longest:.3})")).collect();
     let mut last_stage: Vec<(String, f64)> = last_stage.into_iter().collect();
     last_stage.sort_by(|a, b| b.1.total_cmp(&a.1));
     let draws: Vec<String> = last_stage.iter().take(30).map(|(name, ms)| format!("{name} {ms:.3}")).collect();

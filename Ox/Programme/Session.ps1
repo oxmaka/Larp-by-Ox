@@ -1,7 +1,9 @@
 ﻿# Larp by Ox • V11 • GPL-3.0-or-later
 [CmdletBinding()]
 param([ValidateSet('Jouer','Preparer')][string]$Action='Jouer',
-      [ValidateSet(2,3)][int]$Factor=2,[ValidateSet(0,1)][int]$Compat=1)
+      [ValidateSet(2,3)][int]$Factor=2,[ValidateSet(0,1)][int]$Compat=1,
+      [ValidateSet(0,1)][int]$Faces=1, [ValidateSet(0,1)][int]$Lecture=1,
+      [ValidateSet(0,1)][int]$Mesure=0)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 # A hidden Windows PowerShell process may have a pipe but no console code page.
@@ -53,9 +55,10 @@ function Resolve-OxGame([string]$InputPath) {
     return $titlePath
 }
 $homeDir=Join-Path $env:LOCALAPPDATA 'Larp by Ox/V11'
-$engineDir=Join-Path $homeDir 'bin'
+$engineDir=Join-Path $homeDir 'bin-112'
+$trialCache=Join-Path $homeDir 'cache-112'
 $variant=if ($Action -eq 'Preparer') { 'preparer' } elseif ($Factor -eq 3) { 'triple' } else { 'fluide' }
-$sessionId='V11-'+$variant+'-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')
+$sessionId='V11.2-'+$variant+'-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')
 $phase='dossier'
 $rc=1
 $failure=$null
@@ -71,10 +74,13 @@ try {
     function Find-TitleExe([string]$Dir) { return $validatedTitle }
     [void][IO.Directory]::CreateDirectory($engineDir)
     $phase='moteur'
-    Send-Ox 'Contrôle du moteur V11'
+    Send-Ox 'Installation locale du moteur V11.2'
     $sourceBin=Join-Path $PSScriptRoot 'bin'
-    $engineHash='6E78785669DBF13608DD1B68E68F9D1C562995EC259EE61982F97FC9B3D2B696'
-    Copy-OxFile (Join-Path $sourceBin 'larp.exe') (Join-Path $engineDir 'larp.exe') $engineHash
+    $engineHash='9BCAC697AFBB6A0E02F8EF74A29B8A4229956158D58E55CE6825D9983EEF18F8'
+    $engine=Join-Path $engineDir 'larp.exe'
+    if (!(Test-OxHash (Join-Path $sourceBin 'larp.exe') $engineHash)) { throw 'Moteur 11.2 manquant ou modifié. Extrais le ZIP complet.' }
+    Copy-OxFile (Join-Path $sourceBin 'larp.exe') $engine $engineHash
+    if (!(Test-OxHash $engine $engineHash)) { throw 'Moteur 11.2 non vérifié.' }
     foreach ($item in 'setup.ps1','gamesettings.ps1','tracks.ps1','settings-template.ini','launch.ps1','shader_tune_table.json') {
         Copy-OxFile (Join-Path $sourceBin $item) (Join-Path $engineDir $item)
     }
@@ -82,7 +88,7 @@ try {
         $p=Join-Path $homeDir $name
         if (![IO.File]::Exists($p)) { Copy-OxFile (Join-Path $PSScriptRoot $name) $p }
     }
-    [IO.File]::WriteAllText((Join-Path $homeDir 'game-dir.txt'),$gamePath,[Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText((Join-Path $homeDir 'jeu-112.txt'),$gamePath,[Text.Encoding]::UTF8)
     $data=Join-Path $homeDir 'data/7952987A'
     [void][IO.Directory]::CreateDirectory($data)
     $settings=Join-Path $data 'settings.ini'
@@ -90,6 +96,34 @@ try {
     $phase='composants'
     $play=($Action -eq 'Jouer')
     Install-OxComponents (Join-Path $PSScriptRoot 'Composants.json') $engineDir ($Compat -eq 1) $play
+    # Reprendre le catalogue du titre et la liste des lectures, sans copier les
+    # compilations du pilote, les shaders traduits ou les sauvegardes.
+    $phase='cache'
+    $env:LARP_CACHE_DIR=$trialCache
+    [void][IO.Directory]::CreateDirectory($trialCache)
+    $known=Join-Path $env:LOCALAPPDATA 'larp-epoch3-frontier/cache-v06'
+    if (![IO.File]::Exists((Join-Path $known 'pipelines/created-pipelines.bin'))) { $known=Join-Path $homeDir 'cache-v06' }
+    foreach ($folder in 'pipelines','shadow-v11') {
+        $dst=Join-Path $trialCache $folder
+        $src=Join-Path $known $folder
+        if ([IO.Directory]::Exists($dst) -or ![IO.Directory]::Exists($src)) { continue }
+        $tmp=$dst+'.'+[Guid]::NewGuid().ToString('N')+'.part'
+        try {
+            [void][IO.Directory]::CreateDirectory($tmp)
+            $names=if ($folder -eq 'pipelines') { @('created-pipelines.bin','created-shaders.bin','drawn-pipelines.txt','quad-pipelines.txt','dispatched-compute.txt') } else { 'archives.v1' }
+            if ($folder -eq 'pipelines') {
+                foreach($name in 'created-pipelines.bin','created-shaders.bin') {
+                    if (![IO.File]::Exists((Join-Path $src $name))) { throw 'Catalogue incomplet' }
+                }
+            }
+            foreach($name in $names) {
+                $saved=Join-Path $src $name
+                if ([IO.File]::Exists($saved)) { [IO.File]::Copy($saved,(Join-Path $tmp $name)) }
+            }
+            [IO.Directory]::Move($tmp,$dst)
+        } catch { Send-Ox 'Le moteur créera ses propres données de cache.' }
+        finally { if ([IO.Directory]::Exists($tmp)) { [IO.Directory]::Delete($tmp,$true) } }
+    }
     $phase='profil'
     $profileVars=[ordered]@{}
     foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'V11.ini'))) {
@@ -109,17 +143,47 @@ try {
         $profileVars.LARP_FRAME_GENERATION='off'
         $profileVars.LARP_FG_BACKEND='ngx'
     }
+    $free=0L
     try {
         $free=[long]((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory/1024)
         if ($free -ge 18432) { $profileVars.LARP_INFLATE_CACHE_MB='384'; $profileVars.LARP_DSTORAGE_STAGING_MB='64' }
     } catch { }
+    # Les masques Wave32 sont intégrés au moteur. Le test visuel est indépendant.
+    $profileVars.LARP_HAIR_TILE_SHADOWS='on'
+    $profileVars.LARP_TILED_SHADOWS='pairs'
+    $profileVars.LARP_HAIR_SHADOWS='pairs'
+    $profileVars.LARP_SHADER_REPLACE='off'
+    if ($Faces -eq 1) { $profileVars.LARP_SHADER_REPLACE=Join-Path $PSScriptRoot 'Ombres' }
+    $profileVars.LARP_CACHE_DIR=$trialCache
+    $profileVars.LARP_PIPELINE_CACHE_DIR=Join-Path $trialCache 'pipelines'
+    if ($play -and $Lecture -eq 1) {
+        $profileVars.LARP_INFLATE_STATS='1'
+        # Le moteur ne crée son lecteur de réserve qu'avec quatre lecteurs fixes.
+        # En cas de manque de RAM ou d'information absente, garder les limites V11.
+        if ($free -ge 16384 -and [Environment]::ProcessorCount -ge 8) {
+            $profileVars.LARP_DSTORAGE_WORKERS='6'
+            $profileVars.LARP_SHADOW_RELIEF='0'
+        }
+        if ($free -ge 14336) { $profileVars.LARP_SHADOW_PREHEAT_MB='768' }
+        elseif ($free -ge 8192) { $profileVars.LARP_SHADOW_PREHEAT_MB='256' }
+    }
+    if ($Mesure -eq 1 -and $play) { $profileVars.LARP_CARD_TIMES='1' }
+    $overridePath=Join-Path $homeDir 'env.ini'
+    if ([IO.File]::Exists($overridePath)) {
+        foreach ($row in [IO.File]::ReadAllLines($overridePath)) {
+            if ($row -match '^\s*(LARP_[A-Z0-9_]+)\s*=' -and ($profileVars.Contains($Matches[1]) -or $Matches[1] -in 'LARP_SHADER_TUNE_JSON','LARP_INFLATE_STATS')) {
+                Send-Ox 'Une option personnalisée de env.ini peut remplacer le profil demandé.'
+                break
+            }
+        }
+    }
     $temp=Join-Path $homeDir ($sessionId+'.ini')
     $entries=@($profileVars.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" })
     [IO.File]::WriteAllLines($temp,[string[]]$entries,[Text.Encoding]::UTF8)
     $env:LARP_CPU_VARIANT='x86-64-v3'
     $phase='execution'
     Send-Ox $sessionId 0 'RUN'
-    Send-Ox 'Préparation des shaders et des pipelines'
+    Send-Ox 'Préparation du lancement et des caches'
     Push-Location -LiteralPath $homeDir
     try {
         & (Join-Path $engineDir 'launch.ps1') -DataRoot $homeDir -ToolEnv $temp -LogName $sessionId -NoAutoPreset
@@ -139,7 +203,7 @@ try {
     if ($held) {
         try {
             Send-Ox 'Création du diagnostic local'
-            $diag=New-OxDiagnostic $homeDir $sessionId $variant $rc $phase $Factor $Compat
+            $diag=New-OxDiagnostic $homeDir $sessionId $variant $rc $phase $Factor $Compat $Faces $Lecture $Mesure
             Send-Ox $sessionId 0 'ZIP'
             if (!$failure) {
                 if ($variant -eq 'preparer') {

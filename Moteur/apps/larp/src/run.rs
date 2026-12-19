@@ -289,6 +289,7 @@ pub fn run(
     larp_hle::modules::d3d12x::stacks_at_stall(larp_loader::dump_stacks);
     larp_core::phase::init();
     larp_core::shadow_pc::init();
+    tracing::info!("Ox 11.2 engine, wave32 shadow mask path available");
     larp_core::flight::init();
     larp_loader::start_rea_profiler(image.base(), image.info().size_of_image as usize);
     #[cfg(feature = "diagnostics")]
