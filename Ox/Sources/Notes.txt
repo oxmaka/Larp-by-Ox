@@ -1,4 +1,72 @@
-﻿Larp by Ox 11.2  •  19 décembre 2026  •  Windows x64
+﻿Larp by Ox 11.3  •  19 décembre 2026  •  Windows x64
+
+PROFIL SHADOW ET LECTURES
+
+Le mode adaptatif du lanceur active LARP_SHADOW_ELASTIC=1 quand
+le système signale au moins 8 processeurs logiques et 16 Go libres.
+Dans le profil Shadow, quatre lecteurs traitent les demandes courantes.
+Un renfort devient éligible à 64 demandes et 50 ms de retard, le second
+à 256 demandes et 150 ms. Chaque lecteur vérifie ces conditions avant
+la tâche suivante. Le planificateur et les barrières de statut restent
+communs à tous les lecteurs. Le mode fixe désactive ces renforts.
+
+Avec anticipation, le regroupement peut atteindre 512 Kio pour des
+plages contiguës sur une file en retard. La limite ordinaire reste
+256 Kio et le budget de blocs partagés reste à 16 Mio. En cas d’échec
+d’une lecture groupée, le moteur reprend la lecture individuelle.
+
+Le lanceur V11.3 écrit Choix-113.txt et installe le moteur dans bin-113.
+Le diagnostic distingue les paramètres transmis, le nombre de renforts
+créés et les tâches qu’ils ont traitées. Le message interne Ox 11.2
+identifie encore le chemin Wave32 du traducteur resté inchangé.
+F9 est réservée à l’affichage des performances Larp. Le lanceur déplace
+le raccourci de caméra de Menyoo sur F4 si la touche est libre.
+
+PUBLICATION DE VERSIONS COMPATIBLES AVEC LE BOUTON DE MISE À JOUR
+
+Le lanceur lit uniquement la dernière publication stable du dépôt public
+https://github.com/oxmaka/Larp-by-Ox/releases/latest
+L’API utilisée est https://api.github.com/repos/oxmaka/Larp-by-Ox/releases/latest
+Le numéro d’assemblage doit correspondre au tag, avec une révision nulle.
+Exemple pour la prochaine révision éventuelle du lanceur
+
+    tag GitHub            v11.3.1
+    version exécutable    11.3.1.0
+    archive publiée       Larp-by-Ox-V11.3.1-Win64.zip
+
+Pour un tag v11.3.0, le nom court Larp-by-Ox-V11.3-Win64.zip est aussi
+accepté. Publier un seul ZIP Win64 correspondant au tag, en conservant
+le dossier racine « Larp by Ox », ses quatre éléments et le manifeste
+Sources/SHA256SUMS.txt. Reconstruire.ps1 régénère les empreintes après
+compilation. Conserver Programme/Update.ps1 dans les versions suivantes.
+Mettre à jour aussi la version affichée dans Skin.cs et dans app.manifest.
+
+Le lanceur compare les versions numériques et vérifie à nouveau le tag
+et l’empreinte au moment de l’installation. Une publication sans empreinte
+SHA-256 GitHub, mal formée, incomplète ou d’un autre dépôt est refusée.
+Les empreintes vérifient l’intégrité des fichiers. La confiance dépend du
+compte GitHub du projet. Les exécutables ne sont pas signés.
+Une erreur pendant le remplacement des fichiers ou la création du
+processus provoque une tentative de restauration. En cas d’interruption
+brutale ou d’échec ultérieur au démarrage, conserver le dossier de
+sauvegarde et extraire au besoin la version précédente.
+
+AFFICHAGE ET MOD FACULTATIF
+
+Le plein écran utilise LARP_DISPLAY_MODE=borderless.
+LARP_RESOLUTION définit la sortie. Le lanceur conserve les choix
+affichés même si env.ini comporte des valeurs différentes.
+
+Le module externe facultatif Menyoo DX12 v4.3.2 de joeplenty est sous
+licence MIT. Le lanceur télécharge le ZIP à la demande puis installe
+le composant Trainer via le chargeur de mods de LARP. La licence du
+module est copiée dans mods/menyooStuff/LICENSE-Menyoo.txt. Aucun
+exécutable du projet Menyoo n’est redistribué dans le présent ZIP.
+https://github.com/joeplenty/menyoo-dx12/releases/tag/v4.3.2
+https://github.com/joeplenty/menyoo-dx12/blob/v4.3.2/docs/INSTALL.md
+L’archive et la DLL sont vérifiées dans Programme/Menyoo.ps1.
+LARP_NO_MODS=1 et MENYOO_DX12=0 si la case est vide ou en préparation.
+La configuration initiale du mod utilise Inser pour libérer F7.
 
 BASE ET MODIFICATIONS
 
@@ -32,19 +100,18 @@ https://github.com/oxmaka/Larp-by-Ox/tree/v11.0.0/Moteur
   pipelines, les conteneurs de shaders sources et les indices de lecture
   disponibles sur ce PC. Aucun binaire de pilote n’est importé.
   Les composants de la V11 ne sont réutilisés qu’après vérification.
-• Sortie 1920 × 1080, DLSS à 87,5 %, textures complètes, netteté 0,2,
-  plafond de 30 images de base par seconde. Le ×2 et le ×3 ne sont
+• Sortie 1920 × 1080 ou 2560 × 1440, DLSS à 87,5 % par défaut, textures complètes,
+  netteté 0,2, plafond de 30 images de base par seconde. Le ×2 et le ×3 ne sont
   pas garantis sur chaque carte. La simulation et le script de mission
   n’ont pas été modifiés.
 
 VÉRIFICATIONS
 
 Le moteur a été compilé pour x86_64-pc-windows-msvc avec Rust 1.98.1,
-Clang 19 et LLD. La bibliothèque du traducteur a réussi 471 tests.
-Sept sont ignorés par la suite de tests. Les 14 tests des sources et
-des clés de traduction ont réussi. Les tests de lancement ont utilisé
-un moteur simulé et des journaux rejoués. Aucun essai en jeu sur
-Windows ou sur une RTX A4500 n’a été réalisé lors de la fabrication.
+Clang 19 et LLD. Les tests de regroupement et de seuils ont été
+exécutés sur hôte Linux. Les tests de lancement ont utilisé un moteur
+simulé et des journaux rejoués. Aucun essai en jeu sur Windows ou sur
+RTX A4500 n’a été réalisé lors de la fabrication de la V11.3.
 
 Le moteur et les scripts LARP amont conservent leurs mentions et leurs
 licences, notamment GNU GPL version 3 ou ultérieure. Le code du lanceur
@@ -55,7 +122,7 @@ gardent leurs propres licences. Les noms de produits appartiennent à leurs
 
 CONTENU POUR LES DÉVELOPPEURS
 
-Moteur-112.zip contient les sources de cette compilation et les deux
+Moteur-113.zip contient les sources de cette compilation et les deux
 fichiers HLSL sous Ombres. Le dossier Lanceur contient le code C# et
 Programme contient les scripts exécutés. Pour reconstruire dans un
 dossier neuf avec Visual Studio Build Tools C++, SDK Windows et Rust
@@ -64,7 +131,7 @@ dossier neuf avec Visual Studio Build Tools C++, SDK Windows et Rust
     .\Reconstruire.ps1 -AvecMoteur -Sortie C:\OxBuild
 
 Sans -AvecMoteur, seul le lanceur est recompilé. Les variantes DXIL
-restent celles du ZIP. Pour les recompiler, extraire Moteur-112.zip et
+restent celles du ZIP. Pour les recompiler, extraire Moteur-113.zip et
 utiliser Ombres\Compiler.ps1 avec DXC v1.10.2611. Remplacer les fichiers
 de Programme\Ombres puis reconstruire le lanceur pour réindexer les
 empreintes. Le lanceur fourni cible .NET Framework 4.7.2 avec Roslyn.

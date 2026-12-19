@@ -1,4 +1,4 @@
-﻿# Larp by Ox • V11.2 • GPL-3.0-or-later
+﻿# Larp by Ox • V11.3 • GPL-3.0-or-later
 [CmdletBinding()]
 param([string]$Sortie, [switch]$SourcesSeulement, [string]$DXC='dxc.exe')
 $ErrorActionPreference='Stop'
@@ -20,7 +20,7 @@ $oxArchive=Join-Path $Sortie 'Ox.zip'
 Invoke-OxGit -ParamsGit @('archive','--format=zip','-o',$oxArchive,'HEAD','--','Ox')
 [IO.Compression.ZipFile]::ExtractToDirectory($oxArchive,$work)
 $src=Join-Path $work 'Ox/Sources'
-$archive=Join-Path $src 'Moteur-112.zip'
+$archive=Join-Path $src 'Moteur-113.zip'
 Invoke-OxGit -ParamsGit @('archive','--format=zip','-o',$archive,'HEAD','--','Moteur','Ombres')
 $patch=Join-Path $src 'modifications.patch'
 # Le correctif historique de la V11 reste disponible dans Git.

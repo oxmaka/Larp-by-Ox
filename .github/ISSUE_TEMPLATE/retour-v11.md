@@ -1,7 +1,7 @@
 ---
-name: Retour de test V11.2
+name: Retour de test V11.3
 about: Décrire une erreur d’installation, un blocage, un défaut visuel ou un problème de son
-title: "[V11.2] "
+title: "[V11.3] "
 ---
 
 ## Configuration
@@ -10,6 +10,7 @@ title: "[V11.2] "
 - GPU, quantité de RAM, pilote et version de Windows
 - DLSS ×2 ou ×3, compatibilité MFG activée ou désactivée
 - Ombres solaires, chargement anticipé et mesure GPU détaillée activés ou désactivés
+- Profil Shadow ou personnalisé, résolution, échelle DLSS et mode de lecture des archives
 - Premier lancement ou cache déjà préparé
 
 ## Problème rencontré

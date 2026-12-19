@@ -47,6 +47,11 @@ fn grouped() -> bool {
         std::env::var("LARP_SHADOW_BATCH").is_ok_and(|s| s.trim() == "1")
     })
 }
+fn elastic_reads() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SHADOW_ELASTIC").is_ok_and(|s| s.trim() == "1"))
+}
+
 fn ahead_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_SHADOW_AHEAD").is_ok_and(|s| s.trim() == "1"))
@@ -789,14 +794,20 @@ fn scheduler() -> Option<&'static Scheduler> {
             .filter(|i| {
                 std::thread::Builder::new()
                     .name(format!("dstorage {i}"))
-                    .spawn(|| work(scheduler, false))
+                    .spawn(|| work(scheduler, 0))
                     .is_ok()
             })
             .count();
-        let reserve = started == 4 && workers == 4 && grouped()
-            && std::env::var("LARP_SHADOW_RELIEF").is_ok_and(|s| s.trim() == "1")
-            && std::thread::Builder::new().name("dstorage reserve".to_string())
-                .spawn(|| work(scheduler, true)).is_ok();
+        let eligible = started == 4 && workers == 4 && grouped()
+            && std::env::var("LARP_SHADOW_RELIEF").is_ok_and(|s| s.trim() == "1");
+        let elastic = eligible && elastic_reads() && parallelism >= 8;
+        let reserve = eligible && std::thread::Builder::new().name("dstorage reserve".to_string())
+            .spawn(move || work(scheduler, if elastic { 1 } else { 3 })).is_ok();
+        let second = reserve && elastic && std::thread::Builder::new().name("dstorage burst".to_string())
+            .spawn(move || work(scheduler, 2)).is_ok();
+        if elastic {
+            tracing::info!("Shadow V11.3 storage elastic reserves={}", u8::from(reserve) + u8::from(second));
+        }
         tracing::debug!(workers = started, "dstorage: workers");
         if larp_core::shadow_pc::watching() {
             tracing::info!("Shadow V11 storage workers={} reserve={}", started, reserve);
@@ -861,7 +872,8 @@ fn set_worker_priority(foreground: bool) -> bool {
 
 /// A worker: runs the next read of the most deserving queue.
 #[inline(never)]
-fn work(scheduler: &'static Scheduler, reserve: bool) {
+fn work(scheduler: &'static Scheduler, rank: u8) {
+    let reserve = rank != 0;
     use larp_core::shadow_pc::{self, stream};
     let monitor = shadow_pc::watching();
     #[cfg(windows)]
@@ -885,7 +897,7 @@ fn work(scheduler: &'static Scheduler, reserve: bool) {
         // sleep indefinitely on the same condition as the base workers.
         if reserve {
             let pending = lanes.pending_reads();
-            if !lanes.needs_relief(pending) {
+            if !lanes.needs_relief(pending, rank) {
                 lanes = if pending >= stream::RELIEF_MIN_PENDING {
                     scheduler.work.wait_timeout(lanes, std::time::Duration::from_millis(50))
                         .unwrap_or_else(|e| e.into_inner()).0
@@ -960,11 +972,14 @@ impl Lanes {
     fn pending_reads(&self) -> usize {
         self.lanes.values().map(|l| l.reads.len()).sum()
     }
-    fn needs_relief(&self, pending: usize) -> bool {
+    fn needs_relief(&self, pending: usize, rank: u8) -> bool {
         if pending < larp_core::shadow_pc::stream::RELIEF_MIN_PENDING { return false; }
         let oldest = self.lanes.values().filter_map(|l| l.reads.front())
             .map(|r| r.2.shadow_us()).max().unwrap_or(0);
-        larp_core::shadow_pc::stream::relief(pending, oldest)
+        if rank == 3 {
+            return larp_core::shadow_pc::stream::relief(pending, oldest);
+        }
+        batch::ready(rank, pending, oldest)
     }
 
     /// Starts the next read of the class with the least virtual time, from
@@ -1154,7 +1169,7 @@ impl Lane {
             if r.block.is_some() || r.file_source() != Some(file) { return None; }
             batch::Range::new(r.offset, r.source_size)
         });
-        let Some((span, mask)) = batch::plan(first, next) else { return };
+        let Some((span, mask)) = batch::plan_for(first, next, ahead && elastic_reads()) else { return };
         let mut first_group = batch::Block::new(span);
         // Skip isolated requests, the last requests in a lane, and
         // groups with no immediate sibling likely to wait for this read.

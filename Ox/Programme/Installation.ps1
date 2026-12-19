@@ -34,7 +34,8 @@ function Copy-OxFile([string]$From, [string]$To, [string]$Hash) {
     } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
 }
 function Save-OxDownload([string]$Address,[string]$To,[string]$Label) {
-    if ($Address -cnotmatch '^https://(raw\.githubusercontent\.com/NVIDIA/DLSS/|github\.com/(NVIDIA-RTX/Streamline|libsdl-org/SDL|dashdogy/MFG-Unlocker)/releases/download/|api\.nuget\.org/v3-flatcontainer/microsoft\.direct3d\.d3d12/|aka\.ms/vc14/vc_redist\.x64\.exe$)') {
+    if ($Address -cnotmatch '^https://github\.com/oxmaka/Larp-by-Ox/releases/download/v[0-9]+\.[0-9]+(?:\.[0-9]+)?/Larp-by-Ox-V[0-9]+\.[0-9]+(?:\.[0-9]+)?-Win64\.zip$' -and
+        $Address -cnotmatch '^https://(raw\.githubusercontent\.com/NVIDIA/DLSS/|github\.com/(NVIDIA-RTX/Streamline|libsdl-org/SDL|dashdogy/MFG-Unlocker|joeplenty/menyoo-dx12)/releases/download/|api\.nuget\.org/v3-flatcontainer/microsoft\.direct3d\.d3d12/|aka\.ms/vc14/vc_redist\.x64\.exe$)') {
         throw 'Adresse du composant inattendue.'
     }
     Add-Type -AssemblyName System.Net.Http
@@ -44,7 +45,7 @@ function Save-OxDownload([string]$Address,[string]$To,[string]$Label) {
         try {
             Send-Ox "Téléchargement de $Label" 0
             $client.Timeout = [TimeSpan]::FromSeconds(90)
-            $client.DefaultRequestHeaders.UserAgent.ParseAdd('Larp-by-Ox/11.2')
+            $client.DefaultRequestHeaders.UserAgent.ParseAdd('Larp-by-Ox/11.3.0')
             $response = $client.GetAsync($Address,[Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
             $null = $response.EnsureSuccessStatusCode()
             if ($response.RequestMessage.RequestUri.Scheme -ne 'https') { throw 'Redirection HTTPS incorrecte.' }
@@ -127,14 +128,19 @@ function Install-OxComponents([string]$Manifest,[string]$EngineDir,[bool]$UseCom
                     if ($item.name -notmatch '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]+$') { throw 'Nom de composant incorrect.' }
                     $file = Join-Path $dest $item.name
                     if (Test-OxHash $file $item.hash) { continue }
-                    # Réutiliser uniquement les composants V11 qui ont la bonne empreinte.
-                    $old=Join-Path (Split-Path -Parent $EngineDir) 'bin'
-                    if ($g.dest -ne '.') { $old=Join-Path $old $g.dest }
-                    $old=Join-Path $old $item.name
-                    if (Test-OxHash $old $item.hash) {
-                        Copy-OxFile $old $file $item.hash
-                        continue
+                    # Réutiliser les composants de la V11.2 ou V11 après contrôle.
+                    $copied=$false
+                    foreach ($folder in 'bin-112-options','bin-112','bin') {
+                        $old=Join-Path (Split-Path -Parent $EngineDir) $folder
+                        if ($g.dest -ne '.') { $old=Join-Path $old $g.dest }
+                        $old=Join-Path $old $item.name
+                        if (Test-OxHash $old $item.hash) {
+                            Copy-OxFile $old $file $item.hash
+                            $copied=$true
+                            break
+                        }
                     }
+                    if ($copied) { continue }
                     $part=Join-Path $stage $item.name
                     if ($g.archiveHash) {
                         if (!$zip) {

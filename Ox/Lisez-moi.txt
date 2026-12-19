@@ -1,31 +1,133 @@
-﻿Larp by Ox   /   V11.2      •      Windows x64      •      1080p
-====================================================================
+﻿Larp by Ox  •  V11.3  •  Windows x64  •  19 décembre 2026
+
+SUR SHADOW PC POWER
+
+Dans Réglages, clique sur « Appliquer le profil Shadow », puis sur
+« Retour à l’accueil ». Vérifie le chemin de ton jeu, prépare les
+shaders si nécessaire et clique sur « Jouer en ×2 ».
+Le profil est un point de départ pour la RTX A4500 avec 28 Go de RAM.
+Les gains dépendent du jeu, du pilote et des ressources de la VM.
+
+Si tu viens de la V11.2, conserve ton cache et tes sauvegardes.
+La V11.3 réutilise le cache de la V11.2 sans imposer une recompilation
+complète. Les nouveaux pipelines se construisent au fil des parties.
+Avant la mise à jour, quitte le jeu et copie le dossier data en lieu sûr.
 
 PREMIER LANCEMENT
 
 1. Ferme les autres versions. Extrais tout le ZIP dans un nouveau
-   dossier, par exemple D:\Ox112. Ouvre « Larp by Ox.exe ».
+   dossier, par exemple D:\Ox113. Ouvre « Larp by Ox.exe ».
    Aucune installation préalable de LARP n’est nécessaire.
 2. Sélectionne le dossier de ton jeu contenant MicrosoftGame.config et
    l’exécutable. Si un chemin est déjà renseigné, vérifie-le.
-3. Commence en DLSS ×2. Le ×3 est expérimental. Le module tiers
+3. Choisis la résolution. Sur un écran 1080p, garde 1080p. Pour jouer
+   en plein écran, coche « Plein écran sans bordure ».
+   Commence en DLSS ×2. Le ×3 est expérimental. Le module tiers
    MFG Unlocker est facultatif. Lis le message avant de l’accepter.
 4. Clique sur « Préparer les shaders » et attends la fin. Une connexion
    Internet est nécessaire pour récupérer les composants manquants.
    La préparation peut prendre plusieurs minutes. Si tu n’as aucun
    catalogue de pipelines, le moteur continuera à les découvrir en jeu.
-5. Clique sur « Jouer ». Garde tes caches pour les prochaines sessions.
+5. Clique sur « Jouer en ×2 ». Pour le premier essai, laisse Menyoo
+   décoché et garde la mesure GPU détaillée désactivée.
 
-OPTIONS
+RÉGLAGES
 
-• « Mesure GPU détaillée » réduit les performances. Elle est décochée
-  à chaque ouverture du lanceur. Active-la uniquement pour chronométrer
-  les calculs graphiques pendant un diagnostic, puis décoche-la.
-  Tu peux exporter un diagnostic même si cette mesure est désactivée.
-• « Ombres solaires » est cochée. Décoche-la si les ombres présentent
-  des défauts. L’optimisation Wave32 reste active dans les deux cas.
-• « Chargement anticipé » est coché. Le volume de données préparé
-  dépend de la mémoire disponible.
+Les choix sont sauvegardés automatiquement dans Choix-113.txt.
+Tes choix de résolution, d’affichage, de compatibilité et de génération
+précédents sont repris si disponibles. Le bouton de profil rétablit
+1080p sans bordure, DLSS ×2 avec compatibilité MFG, échelle de rendu
+87,5 %, netteté 20 %, ombres solaires et chargement anticipé activés.
+Il ne change pas le chemin de ton jeu et ne sélectionne pas Menyoo.
+Les menus déroulants restent accessibles après un changement de profil.
+
+• Échelle DLSS et netteté modifient l’image. Les textures restent
+  au niveau complet. Le ×3 et le 1440p sont disponibles dans Jouer.
+• Threads de rendu limite la préparation des commandes de rendu.
+  Le réglage Shadow fixe un plafond de 4. Automatique laisse le
+  moteur décider. Tu peux aussi essayer un plafond de 3 ou 5.
+• Lecture des archives adapte le nombre de lecteurs de 4 à 6 selon
+  le retard. Tu peux imposer 4, 5 ou 6 lecteurs. Avec moins de 8 CPU
+  logiques ou de 16 Go libres, le lanceur limite ce nombre à 4.
+• Cache de décompression conserve en RAM des blocs déjà décompressés.
+  Automatique vise 512 Mo. La prélecture vise 768 Mo au démarrage
+  à partir de zones identifiées lors de sessions précédentes.
+  La mémoire libre limite ces deux budgets. Si elle est inconnue ou
+  inférieure à 8 Go, le lanceur les met à zéro.
+• Décoche Chargement anticipé pour couper la prélecture au démarrage
+  et l’anticipation du bloc voisin. Les lectures adaptatives restent
+  indépendantes. Décoche Ombres solaires en cas de défaut visuel.
+• Mesure GPU détaillée réduit les performances. Elle est décochée par
+  défaut et se réinitialise après une partie, comme Menyoo.
+• Les réglages de l’interface ont priorité sur les options correspondantes
+  dans env.ini. Les autres paramètres avancés restent disponibles.
+
+Pour comparer les micro-saccades, garde le même trajet et la même
+qualité pendant plus de trois minutes. Vérifie les relevés avec écarts
+de 100 et 200 ms, puis l’attente du monde dans le bilan. Pour isoler le
+mode adaptatif, ne change que Lecture des archives vers « 6 fixes ».
+
+RACCOURCIS
+
+    F9        Afficher, agrandir ou masquer les performances de Larp
+    Inser     Ouvrir ou fermer Menyoo
+    F4        Outil de placement ou caméra de Menyoo, selon ton réglage
+    F10       Menu de Larp
+
+Au prochain lancement avec Menyoo coché, le lanceur déplace de F9 à F4
+le raccourci de caméra de la version précédente. Il sauvegarde l’ancien
+fichier sous menyooConfig.ini.avant-f9.bak avant de le modifier.
+Il conserve un raccourci caméra déjà personnalisé. Si F4 est déjà
+affectée à une autre commande dans le fichier, le raccourci de caméra
+est désactivé pour éviter un autre conflit. Tu peux toujours accéder à
+l’outil depuis Menyoo. Ferme le menu avec Inser avant de tester F9.
+
+MISES À JOUR
+
+1. Ferme le jeu et clique sur « Vérifier les mises à jour » dans le
+   lanceur. La vérification est manuelle et ne nécessite aucun compte.
+2. Si une version stable plus récente est disponible, vérifie le numéro
+   annoncé puis clique sur « Oui » pour télécharger et installer le ZIP.
+   Tu peux refuser et continuer à utiliser ta version.
+3. Le lanceur redémarre après vérification. Garde son dossier en place
+   pendant l’opération. Le dossier Sauvegarde-Ox-… contient la version
+   précédente. Tu peux la rouvrir après avoir quitté la nouvelle.
+   Le dossier local des sauvegardes et des caches reste partagé.
+
+La mise à jour concerne Larp by Ox. Menyoo conserve sa version vérifiée.
+Une connexion est nécessaire pour vérifier les versions et télécharger.
+Si le dossier est protégé en écriture, extrais le ZIP manuellement dans
+un dossier personnel où tu peux écrire. Évite de modifier le contenu
+du dossier Programme. Une version GitHub plus ancienne est ignorée.
+
+MENYOO DX12   /   JEU SOLO UNIQUEMENT
+
+1. Ferme le jeu et copie ton dossier de sauvegardes dans un endroit
+   sûr. Tu le trouveras dans « Dossier local », sous data.
+2. Coche « Menyoo DX12 » avant de cliquer sur « Jouer ». La première
+   fois, le lanceur demande ton accord pour télécharger le ZIP officiel
+   de joeplenty, version 4.3.2 (environ 93 Mo). Le lanceur vérifie son
+   empreinte SHA-256 et installe uniquement le module solo Trainer,
+   ses ressources et sa licence. Pas de mode coop ni de règle réseau.
+3. Une fois en jeu, appuie sur Inser (Insert ou Ins) pour ouvrir ou
+   fermer le menu. Larp utilise déjà F7 pour la caméra. Sur manette,
+   essaie RB + bas de la croix directionnelle.
+4. Le menu reste actif pour cette session même si tu masques sa fenêtre.
+   Pour jouer sans le module, quitte le jeu et laisse la case vide au
+   lancement suivant. Elle se décoche automatiquement après chaque
+   partie. « Préparer les shaders » ignore toujours le mod.
+
+Le lanceur vérifie le module à chaque activation. Le téléchargement
+se répète si des fichiers essentiels sont absents ou ne correspondent
+plus à cette version. Le réglage initial du menu reste Inser.
+Les réglages du mod se trouvent dans « Dossier local », puis
+bin-113\mods\menyooStuff\menyooConfig.ini (open_key = 45).
+
+En cas d’erreur, décoche Menyoo et relance. Si LARP détecte d’autres
+DLL ou ASI dans les dossiers de mods, le lanceur refuse le lancement
+avec Menyoo pour éviter de les charger sans ton accord. Il ne les
+supprime pas. N’ajoute rien à côté du moteur et n’exécute pas
+l’installateur externe par-dessus cette installation.
 
 DIAGNOSTIC ET DONNÉES
 
@@ -34,15 +136,15 @@ avant de le partager. Aucun envoi automatique. Garde les journaux bruts
 privés, ils peuvent contenir des chemins personnels.
 
 Le bouton « Dossier local » ouvre %LOCALAPPDATA%\Larp by Ox\V11
-    bin-112       Moteur et composants de la V11.2
-    cache-112     Cache propre à la V11.2
-    data          Sauvegardes et réglages partagés avec la V11
-    Diagnostics   Bilans ZIP des sessions
-    logs          Journaux bruts privés
+    bin-113   Moteur, composants et mod de la V11.3
+    cache-112         Cache partagé avec la V11.2
+    data              Sauvegardes et réglages partagés avec la V11 et la V11.2
+    Diagnostics       Bilans ZIP des sessions
+    logs              Journaux bruts privés
 
-Pour revenir à la V11, ferme la V11.2 et ouvre l’ancien lanceur. Si tu
-as déjà utilisé la V11.2 de test, la version publique réutilise ses
-dossiers. Pense à sauvegarder tes données avant de changer de version.
+Pour revenir à la V11.2 publique, ferme la V11.3 et ouvre ton
+ancien lanceur. Il conserve son moteur et ses choix d’affichage.
+Les sauvegardes restent communes aux deux éditions.
 
 CONFIGURATION
 

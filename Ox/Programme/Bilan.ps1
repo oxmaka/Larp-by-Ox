@@ -1,5 +1,5 @@
 ﻿# Ce résumé local ne reprend que des valeurs attendues et des horodatages.
-function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$HairTiles=1) {
+function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$HairTiles=1,[string]$WantedOutput='1920x1080',[int]$RenderScale=875,[string]$WantedSharp='0.2') {
     $rows = New-Object 'System.Collections.Generic.List[string]'
     $frames = New-Object 'System.Collections.Generic.List[string]'
     $flags = New-Object 'System.Collections.Generic.List[string]'
@@ -33,12 +33,14 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
     $leaders = New-Object 'System.Collections.Generic.List[string]'
     $gpuZones = New-Object 'System.Collections.Generic.List[string]'
     $gpuLong = $slowPlay = $slowPlayRun = $maxSlowRun = 0L
+    $gap100=$gap200=$gapPeak=$queueSlow=$queuePeak=0L
     $playTime = $playFrames = $playN = $playHigh = $playCpu = $worldBig = 0L
     $worstEnd = '-'
-    $wantMode = '0.875'
+    $wantMode = @{667='0.667';770='0.77';875='0.875';1000='1'}[$RenderScale]
+    $elastic='non détecté'
     $wantQuality = '2'
-    $wantSize = '^1680x944 vers 1920x1080$'
-    $wantType = 'DLSS 87,5 %'
+    $wantSize = if ($WantedOutput -eq '2560x1440') { '^2240x1264 vers 2560x1440$' } else { '^1680x944 vers 1920x1080$' }
+    $wantType = @{667='DLSS 66,7 %';770='DLSS 77 %';875='DLSS 87,5 %';1000='DLSS 100 %'}[$RenderScale]
     $expected = if ($Mode -eq 'triple') { 'DLSS 3x' } elseif ($Mode -eq 'testsans') { 'off' } else { 'DLSS 2x' }
     $withFg = $expected -ne 'off'
     $screen = $soft = $sun = $tiles = $resident = $startup = '?'
@@ -110,6 +112,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
         }
         if ($line -match 'MFG Unlocker (loaded|active via)') { $mfg='chargé'; continue }
         if ($line -match 'MFG Unlocker (failed to load|did not load)') { $mfg='échec'; continue }
+        if ($line -match 'Shadow V11\.3 storage elastic reserves=([0-2])') { $elastic=$Matches[1]; continue }
         if ($line -match 'Shadow V11 storage workers=(\d+)(?: reserve=(true|false))?') {
             $threads=$Matches[1]
             if ($Matches[2]) { $reserve=$Matches[2] }
@@ -274,6 +277,11 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
             $playTime += $v[1]
             $playFrames += $v[8]
             $playN++
+            if ($v[9] -ge 100) { $gap100++ }
+            if ($v[9] -ge 200) { $gap200++ }
+            if ($v[9] -gt $gapPeak) { $gapPeak=$v[9] }
+            if ($v[32] -ge 100000) { $queueSlow++ }
+            if ($v[32] -gt $queuePeak) { $queuePeak=$v[32] }
             if ($v[3] -ge 0) { $playCpu++ }
             if ($v[3] -ge 95) { $playHigh++ }
         }
@@ -324,7 +332,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
         }
     }
     $summary = @(
-        "LARP 0.6.3 | V11.2 | $Mode | heures de fin des relevés en heure de $zone",
+        "LARP 0.6.3 | V11.3 | $Mode | heures de fin des relevés en heure de $zone",
         "Mode optimisé détecté $fair | suivi détecté $watch | adaptation $adapt | chargement V11 $flow | priorité initiale $prio | limite $cap",
         "Sortie $size | DLSS $dlss | relevés V11 $($rows.Count) | lignes V11 incomplètes $invalid"
     )
@@ -341,7 +349,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
         $summary += "Session entière dès le début du suivi | attente du monde estimée $(($ioTotal/1e6).ToString('0.00',$inv)) s | maximum $(($ioPeak/1e6).ToString('0.00',$inv)) s | fenêtres avec attente hors menu $loadWindows"
         $summary += "Session entière | relevés de jeu seul sous 10 images de base par seconde $slowFrames | intervalles de plus de 1,5 s exclus"
     }
-    $summary += "Mode $wantType demandé | code DLSS relevé $perf ($wantQuality attendu) | travailleurs $threads | regroupement $batch | accès auxiliaires plafonnés à $extra sur volume inconnu"
+    $summary += "Mode $wantType demandé | code DLSS relevé $perf | travailleurs $threads | regroupement $batch | accès auxiliaires plafonnés à $extra sur volume inconnu"
     $summary += "Image au premier réglage | reflets $refl | calcul volumétrique déplafonné $vol | filtre de luminance HDR actif $grain"
     $summary += "Ombres au démarrage | écran $screen | douces $soft | soleil RT $sun | cheveux $tiles"
     $wantedTiles = if ($HairTiles -eq 1) { 'LARP' } else { 'jeu' }
@@ -359,6 +367,11 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
         $playAvg = ($playFrames * 1000.0 / $playTime).ToString('0.00',$inv)
         $summary += "Jeu actif après 3 min | moteur $playAvg i/s de base | CPU total à 95 % ou plus dans $playHigh / $playCpu relevés"
     }
+    if ($playN -gt 0) {
+        $summary += "Jeu actif | relevés avec écart entre images de base >=100 ms $gap100 / $playN | dont >=200 ms $gap200 | écart maximal $gapPeak ms"
+        $summary += "Jeu actif | relevés avec attente en file >=100 ms $queueSlow / $playN | attente maximale $([Math]::Round($queuePeak/1000.0)) ms"
+        $summary += 'Chaque relevé compte une fois, même si plusieurs écarts surviennent. Une lecture en attente ne mesure pas la durée du gel visuel.'
+    }
     if ($world -gt 0) {
         $summary += "Sur $world relevés avec attente du monde sans menu, $worldBig signalent aussi une tâche en file depuis au moins une seconde."
     }
@@ -367,7 +380,7 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
     $summary += 'Les mesures en jeu actif écartent les menus, les pauses, les états inconnus et les fenêtres de suivi de plus de 1,5 s.'
     $summary += 'Les attentes du moteur ne mesurent pas la durée de chaque effet. Les files graphiques et de calcul peuvent travailler en parallèle.'
     $jobs = if ($slIntervals) { $sl[7] } else { '?' }
-    $summary += "Renfort de lecture activé $reserve | tâches prises en charge sur la session $jobs"
+    $summary += "Renfort de lecture activé $reserve | renforts adaptatifs $elastic | tâches prises en charge sur la session $jobs"
     $expectedBatch = 'true'
     if ($batch -ne $expectedBatch) {
         $summary += 'Activation des lectures groupées non confirmée. Vérifie le profil et env.ini.'
@@ -383,9 +396,13 @@ function Write-ReportV11([string]$Path, [string]$Report, [string]$Mode, [int]$Ha
             "La durée de pause repose sur les états successifs du jeu hors menu. Les intervalles entre deux mesures supérieurs à 500 ms sont écartés. La plus longue pause peut avoir commencé avant 180 s."
         )
     } else { $summary += 'Détail des lectures et des durées absent après 180 s.' }
-    if ($size -ne '1920x1080'  -or $textures -notin 'full','0' -or $scale -ne $wantMode -or $perf -ne $wantQuality -or
-        $dlss -notmatch $wantSize -or $blur -notin '0','off' -or $sharp -ne '0.2') {
-        $summary += 'Qualité V11 non confirmée. Vérifie les valeurs prioritaires dans env.ini et la ligne DLSS.'
+    $matchScale=$scale -eq $wantMode -or ($RenderScale -eq 770 -and $scale -eq 'ultra quality') -or
+        ($RenderScale -eq 667 -and $scale -eq 'quality') -or ($RenderScale -eq 1000 -and $scale -in 'native','1.0')
+    $matchSharp=$sharp -eq $WantedSharp -or ($WantedSharp -eq 'off' -and $sharp -in '0','0.0')
+    $validMode=if ($RenderScale -eq 875) { $dlss -match $wantSize -and $perf -eq $wantQuality } else { $dlss.EndsWith(" vers $WantedOutput") }
+    if ($size -ne $WantedOutput -or $textures -notin 'full','0' -or !$matchScale -or !$validMode -or
+        $blur -notin '0','off' -or !$matchSharp) {
+        $summary += 'Réglages demandés non confirmés. Vérifie les valeurs de rendu et la ligne DLSS.'
         Write-Warning $summary[-1]
     }
     if ($watch -ne 'true'  -or !$rows.Count) {

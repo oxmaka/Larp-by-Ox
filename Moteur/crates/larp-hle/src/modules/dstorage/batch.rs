@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 pub(super) const LOOK: usize = 48;
 const MAX_SPAN: u64 = 256 << 10;
+const MAX_BURST_SPAN: u64 = 512 << 10;
 const MAX_GAP: u64 = 4096;
 const MAX_BUFFERED: usize = 16 << 20;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
@@ -33,7 +34,7 @@ impl Range {
 
     // Only extend the contiguous region already covered. Bound the total gap
     // cost even on a run of very small requests, and never cross a large hole.
-    fn extend(self, other: Self, gaps: u64) -> Option<(Self, u64)> {
+    fn extend(self, other: Self, gaps: u64, burst: bool) -> Option<(Self, u64)> {
         let span = Self {
             start: self.start.min(other.start),
             end: self.end.max(other.end),
@@ -44,7 +45,9 @@ impl Range {
             .max(other.start.saturating_sub(self.end));
         let extra = gaps + gap;
         let size = span.end - span.start;
-        (size <= MAX_SPAN && gap <= MAX_GAP && extra <= size / 8).then_some((span, extra))
+        // Only widen fully contiguous groups. No speculative gap reads above 256 KiB.
+        let limit = if burst && extra == 0 { MAX_BURST_SPAN } else { MAX_SPAN };
+        (size <= limit && gap <= MAX_GAP && extra <= size / 8).then_some((span, extra))
     }
 }
 
@@ -54,9 +57,27 @@ pub(super) fn plan(
     first: Range,
     next: impl Iterator<Item = Option<Range>>,
 ) -> Option<(Range, u64)> {
+    plan_for(first, next, false)
+}
+
+// The two reserve threads use the oldest request age, not CPU utilization
+// or a game-specific pause flag. Each decision applies to a single job.
+pub(super) fn ready(rank: u8, pending: usize, oldest_us: u64) -> bool {
+    match rank {
+        1 => pending >= 64 && oldest_us >= 50_000,
+        2 => pending >= 256 && oldest_us >= 150_000,
+        _ => false,
+    }
+}
+
+pub(super) fn plan_for(
+    first: Range,
+    next: impl Iterator<Item = Option<Range>>,
+    burst: bool,
+) -> Option<(Range, u64)> {
     let (mut span, mut mask, mut gaps) = (first, 0, 0);
     for (i, candidate) in next.take(LOOK).enumerate() {
-        if let Some((new_span, new_gaps)) = candidate.and_then(|r| span.extend(r, gaps)) {
+        if let Some((new_span, new_gaps)) = candidate.and_then(|r| span.extend(r, gaps, burst)) {
             span = new_span;
             gaps = new_gaps;
             mask |= 1u64 << i;
@@ -183,6 +204,30 @@ impl Block {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reserve_requires_both_age_and_backlog() {
+        for (rank, depth, age) in [(1, 64, 50_000), (2, 256, 150_000)] {
+            assert!(ready(rank, depth, age));
+            assert!(!ready(rank, depth - 1, age));
+            assert!(!ready(rank, depth, age - 1));
+        }
+        assert!(!ready(0, usize::MAX, u64::MAX));
+        assert!(!ready(3, usize::MAX, u64::MAX));
+    }
+
+    #[test]
+    fn only_busy_contiguous_groups_grow_and_stay_bounded() {
+        let head = Range::new(0, 65536).unwrap();
+        let other = || (1..=12).map(|i| Range::new(i * 65536, 65536));
+        let (normal, mask) = plan(head, other()).unwrap();
+        assert_eq!((normal.len(), mask), (256 << 10, 7));
+        let (burst, mask) = plan_for(head, other(), true).unwrap();
+        assert_eq!((burst.len(), mask), (512 << 10, 127));
+        let gapped = (1..=12).map(|i| Range::new(16 + i * 65536, 65536));
+        assert!(plan_for(head, gapped, true).unwrap().0.len() <= 256 << 10);
+        assert!(Range::new(u64::MAX - 2, 3).is_none());
+    }
+
     #[test]
     fn sibling_helps_only_once_while_leader_is_reading() {
         let mut a = Block::new(Range::new(0, 8).unwrap());

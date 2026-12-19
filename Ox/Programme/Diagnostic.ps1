@@ -1,6 +1,6 @@
 ﻿# Larp by Ox • V11 • GPL-3.0-or-later
 # Only numeric telemetry, fixed messages, codes, system specs. Never include a raw log.
-function New-OxDiagnostic([string]$HomeDir,[string]$SessionId,[string]$Variant,[int]$ExitValue,[string]$Phase,[int]$Factor,[int]$Compat,[int]$Faces=0,[int]$Lecture=0,[int]$Mesure=0) {
+function New-OxDiagnostic([string]$HomeDir,[string]$SessionId,[string]$Variant,[int]$ExitValue,[string]$Phase,[int]$Factor,[int]$Compat,[int]$Faces=0,[int]$Lecture=0,[int]$Mesure=0,[string]$Size='1920x1080',[string]$DisplayChoice='windowed',[int]$Menyoo=0,[string]$Applied='',[int]$Echelle=875,[string]$SharpText='0.2') {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $diag=Join-Path $HomeDir 'Diagnostics'
@@ -13,10 +13,13 @@ function New-OxDiagnostic([string]$HomeDir,[string]$SessionId,[string]$Variant,[
     try {
         $os=[Environment]::OSVersion.Version
         $lines=@(
-            'Larp by Ox  •  V11.2  •  moteur V11.2 / LARP 0.6.3',
+            'Larp by Ox  •  V11.3  •  moteur V11.3 / LARP 0.6.3',
             "Options sélectionnées | ombres $Faces | chargement $Lecture | mesure GPU $Mesure | 1 oui, 0 non",
             'La préparation seule ne lance ni la prélecture des archives ni le chronométrage GPU.',
             "Session $SessionId | phase $Phase | code $ExitValue",
+            "Sortie demandée $Size | affichage $DisplayChoice | Menyoo DX12 solo demandé $Menyoo",
+            "$Applied",
+            "Échelle demandée $Echelle / 1000 | netteté $SharpText",
             "Mode $Variant | multiplicateur demandé $Factor | compatibilité MFG $Compat",
             "Windows $os | processeurs logiques $([Environment]::ProcessorCount)"
         )
@@ -33,9 +36,12 @@ function New-OxDiagnostic([string]$HomeDir,[string]$SessionId,[string]$Variant,[
         $okPreload=$false
         if ([IO.File]::Exists($log)) {
             if ($Variant -in 'fluide','triple') {
-                try { Write-ReportV11 -Path $log -Report (Join-Path $stage 'Bilan.txt') -Mode $Variant -HairTiles 1 }
+                try { Write-ReportV11 -Path $log -Report (Join-Path $stage 'Bilan.txt') -Mode $Variant -HairTiles 1 -WantedOutput $Size -RenderScale $Echelle -WantedSharp $SharpText }
                 catch { $lines+='Bilan détaillé indisponible.' }
             }
+            $recorders='non confirmé'
+            $menuSeen='non confirmé'
+            $borderSeen='non confirmé'
             $errorCounts=@{}
             $slow=$fence=$pace=$feedback=$align=$advice=$devmode=$tuneFailed=$configIgnore=0
             $reuse='non mesurée'
@@ -47,6 +53,10 @@ function New-OxDiagnostic([string]$HomeDir,[string]$SessionId,[string]$Variant,[
 
             foreach ($raw in [IO.File]::ReadLines($log)) {
                 $row=$raw -replace '\x1b\[[0-9;]*m',''
+                if ($row -match 'recording thread count threads=(\d{1,2})\b') { $recorders=$Matches[1] }
+                if ($row -match 'Mod MenyooDX12 loaded \(|mod loaded.*mod_name="?MenyooDX12\b') { $menuSeen='chargé' }
+                if ($row -match 'Mod MenyooDX12 did not load|mod failed to load.*mod_name="?MenyooDX12\b') { $menuSeen='échec de chargement' }
+                if ($row -match 'display mode: borderless fullscreen queued') { $borderSeen='demandé par le moteur' }
                 if ($row -match 'Shadow V11 sl ((?:\d{1,15} ){7}\d{1,15})\s*$') {
                     $parts=$Matches[1].Split(' ')
                     if ($Factor -eq 2) { $fg+=[long]$parts[2] }
@@ -87,10 +97,13 @@ function New-OxDiagnostic([string]$HomeDir,[string]$SessionId,[string]$Variant,[
                     $errorCounts[$key]++
                 }
             }
+            $lines+="Threads de préparation du rendu observés | $recorders"
+            if ($Menyoo -or $menuSeen -ne 'non confirmé') { $lines+="Module Menyoo DX12 | $menuSeen" }
+            if ($DisplayChoice -eq 'borderless') { $lines+="Plein écran sans bordure | $borderSeen" }
             if ($Factor -eq 3 -and $more -lt $fg) { $fg=0L }
             if ($Variant -eq 'preparer') { $lines+="Préparation du cache confirmée $okPreload" }
             else { $lines+="Retours Streamline du facteur demandé $fg" }
-            $lines+="Moteur 11.2 identifié $flag112 | fichier de calcul des ombres $readDx | avertissements de remplacement $refusedDx"
+            $lines+="Base Wave32 de la 11.2 identifiée $flag112 | fichier de calcul des ombres $readDx | avertissements de remplacement $refusedDx"
             $lines+="Streamline | images au-delà de 100 ms signalées $slow | délais GPU dépassés $fence | images sautées signalées $pace"
             $lines+="Streamline | ajustements d’alignement $align | retours de cadence $feedback"
             $lines+="Notes de compatibilité | avertissement générique MFG $advice | option de développement indisponible $devmode"

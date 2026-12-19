@@ -26,6 +26,9 @@ param(
     [string]$LogName = 'play',
     [string]$DataRoot = '',
     [string]$ToolEnv = '',
+    [ValidateSet(0,1)][int]$OxMenyoo = 0,
+    [ValidateSet('1920x1080','2560x1440')][string]$OxResolution = '1920x1080',
+    [ValidateSet('windowed','borderless')][string]$OxDisplay = 'windowed',
     # Set by the launcher's Play (which starts this with no window of its own): the file its build view
     # reads. This writes "check" at the start and "game" as the game starts; larp writes the shader build's
     # progress into it between (LARP_PRECOMPILE_PROGRESS).
@@ -238,8 +241,8 @@ if (-not (Test-Path -LiteralPath $exe)) { throw "no ${exe}: this package has no 
 $tool = [bool]$DataRoot
 $dataRoot = if ($tool) { $DataRoot } else { $here }
 
-$gameFile = Join-Path $here 'jeu-112.txt'
-if (-not (Test-Path -LiteralPath $gameFile)) { throw 'jeu-112.txt absent. Ouvre Larp by Ox et choisis le dossier de ton jeu.' }
+$gameFile = Join-Path $here 'jeu-options-112.txt'
+if (-not (Test-Path -LiteralPath $gameFile)) { throw 'jeu-options-112.txt absent. Ouvre Larp by Ox et choisis le dossier de ton jeu.' }
 $gameDir = (Get-Content -LiteralPath $gameFile -TotalCount 1).Trim()
 # [IO.Path]::Combine, not Join-Path: a game-dir.txt on a drive this PC does not have (removed, or copied from another
 # PC) made Join-Path stop with "Cannot find drive" instead of the message below.
@@ -1510,7 +1513,31 @@ function Clear-ReportMainPrio([string]$EnvIni, [bool]$FromShell, $Overrides = $n
     Write-Host 'join wake report: LARP_MAIN_PRIO left unset, so the title-main priority is only observed'
 }
 
+# Reapply only the controls exposed by Ox. Keep unrelated env.ini customizations.
+$oxChoices=@{}
+foreach ($key in @('LARP_UPSCALER','LARP_UPSCALER_SCALE','LARP_SHARPENING','LARP_SHADOW_AHEAD',
+    'LARP_SHADOW_PREHEAT_MB','LARP_DSTORAGE_WORKERS','LARP_SHADOW_RELIEF','LARP_SHADOW_ELASTIC',
+    'LARP_SHADOW_BATCH','LARP_SHADOW_STREAM','LARP_INFLATE_CACHE_MB','LARP_SUBRENDER_CAP',
+    'LARP_CARD_TIMES','LARP_FRAME_GENERATION','LARP_FRAME_GENERATOR','LARP_MFG_UNLOCKER',
+    'LARP_SHADER_REPLACE','LARP_INFLATE_STATS','LARP_SHADOW_READ_PAIR')) {
+    if ($environmentOverrides.Contains($key)) { $oxChoices[$key]=[Environment]::GetEnvironmentVariable($key) }
+}
 Set-EnvIni (Join-Path $here 'env.ini') $environmentOverrides
+foreach ($key in $oxChoices.Keys) { [Environment]::SetEnvironmentVariable($key,$oxChoices[$key],'Process') }
+# Launcher choices take precedence over old profiles and env.ini.
+$env:LARP_RESOLUTION=$OxResolution
+$env:LARP_DISPLAY_MODE=$OxDisplay
+$env:LARP_NO_MODS='1'
+Remove-Item -LiteralPath 'env:LARP_PLUGIN_HOST' -ErrorAction SilentlyContinue
+foreach ($key in [Environment]::GetEnvironmentVariables().Keys) {
+    if ($key -like 'MENYOO_*') { [Environment]::SetEnvironmentVariable($key,$null,'Process') }
+}
+$env:MENYOO_DX12='0'
+if ($OxMenyoo -eq 1 -and $env:LARP_PRELOAD -ne '1') {
+    Assert-OxModFolders $bin
+    $env:LARP_NO_MODS='0'
+    $env:MENYOO_DX12='1'
+}
 # Ox 11.2 keeps the new translator away from the original pipeline and shader caches.
 $env:LARP_CACHE_DIR = Join-Path $here 'cache-112'
 $env:LARP_PIPELINE_CACHE_DIR = Join-Path $env:LARP_CACHE_DIR 'pipelines'

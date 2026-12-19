@@ -6,7 +6,7 @@ using System.Drawing.Text;
 
 namespace Ox {
 internal static class Skin {
-    public const int W=714, H=682;
+    public const int W=714, H=814;
     public static Color C(int x) { return Color.FromArgb(255,(x>>16)&255,(x>>8)&255,x&255); }
     public static Color Bg=C(0x10141d), Panel=C(0x1a202d), Stroke=C(0x354053), Text=C(0xf4f6fb), Note=C(0xb1bbca), Mint=C(0x6aefd4), Deep=C(0x09201f), Dim=C(0x828da0);
     public static void Quality(Graphics g) {
@@ -103,7 +103,7 @@ internal static class Skin {
             float y=109+rand.Next(35); Fill(g,Color.FromArgb(84,C(0x685494)),425+rand.Next(262),y,rand.Next(3,30),1.2f);
         }
         using(var road=new GraphicsPath()){
-            road.AddBezier(535,106,492,113,625,126,451,149);
+            road.AddBezier(535,106,492,113,757,126,451,149);
             road.AddLine(451,149,710,149);
             road.AddBezier(710,149,641,122,528,117,543,106);
             using(var b=new SolidBrush(C(0x2a233c)))g.FillPath(b,road);
@@ -121,42 +121,92 @@ internal static class Skin {
         Label(g,"Larp",29,24,113,64,44,Text,true);
         Label(g,"by Ox",144,24,149,64,44,Mint,true);
         Box(g,C(0x1c2a35),C(0x375661),297,44,100,26,7);
-        Label(g,"V11.2",297,44,100,26,13,Mint,true,true);
-        Label(g,"1080p     /     NVIDIA RTX     /     Windows x64",32,87,370,23,14,Note);
+        Label(g,"11.3",297,44,100,26,13,Mint,true,true);
+        Label(g,"1080p  ·  1440p     /     NVIDIA RTX     /     Win64",32,87,370,23,14,Note);
         g.Restore(save);
     }
-    public static readonly Rectangle Input=new Rectangle(30,194,518,45);
     public static readonly Rectangle[] Buttons={
-        new Rectangle(558,194,126,45),new Rectangle(30,286,321,69),new Rectangle(363,286,321,69),
-        new Rectangle(30,365,654,30),new Rectangle(30,530,250,51),new Rectangle(292,530,392,51),
-        new Rectangle(27,625,144,36),new Rectangle(454,625,230,36),
-        new Rectangle(30,437,189,33),new Rectangle(226,437,230,33),new Rectangle(463,437,221,33),
-        new Rectangle(215,625,215,36)};
-    public static readonly string[] Names={"Parcourir","DLSS ×2","DLSS ×3","Activer MFG Unlocker, module tiers","Préparer les shaders","Jouer","Dossier local","Exporter le diagnostic","Ombres solaires","Chargement anticipé","Mesure GPU détaillée","Ouvrir les logs"};
-    public static void Layout(Graphics g,bool path,bool busy,bool error,string message,int progress,int tick) {
+        new Rectangle(558,233,126,45),new Rectangle(30,326,321,69),new Rectangle(363,326,321,69),
+        new Rectangle(30,404,654,30),new Rectangle(30,662,250,51),new Rectangle(292,662,392,51),
+        new Rectangle(27,757,144,36),new Rectangle(454,757,230,36),
+        new Rectangle(30,563,189,33),new Rectangle(239,563,230,33),new Rectangle(30,617,265,33),
+        new Rectangle(215,757,215,36),
+        new Rectangle(30,480,102,36),new Rectangle(138,480,102,36),
+        new Rectangle(257,482,200,33),new Rectangle(472,482,212,33),
+        new Rectangle(443,152,241,36),new Rectangle(390,221,277,43),
+        new Rectangle(30,152,142,36),new Rectangle(182,152,167,36),
+        new Rectangle(30,325,318,40),new Rectangle(366,325,318,40),
+        new Rectangle(30,407,318,40),new Rectangle(366,407,318,40),
+        new Rectangle(30,489,318,40),new Rectangle(366,489,318,40),
+        new Rectangle(30,704,654,45)};
+    public static readonly string[] Names={"Parcourir","DLSS ×2","DLSS ×3","Activer MFG Unlocker, module tiers","Préparer les shaders","Jouer","Dossier local","Exporter le diagnostic","Ombres solaires","Chargement anticipé","Mesure GPU détaillée","Ouvrir les logs","1080p","1440p","Plein écran sans bordure","Menyoo DX12  ·  Inser","Vérifier les mises à jour","Appliquer le profil Shadow","Jouer","Réglages","Échelle de rendu DLSS","Netteté de l’image","Threads de rendu","Lecture des archives","Cache de décompression","Prélecture au démarrage","Retour à l’accueil"};
+    public static readonly string[][] Choices={
+        new[]{"66,7 %  ·  Qualité","77 %  ·  Ultra qualité","87,5 %  ·  Ox","100 %  ·  Natif"},
+        new[]{"Désactivée","10 %","20 %","30 %","40 %","50 %"},
+        new[]{"Automatique","3 maximum","4 maximum","5 maximum"},
+        new[]{"Adaptative  ·  4 à 6","4 fixes","5 fixes","6 fixes"},
+        new[]{"Automatique","192 Mo","384 Mo","512 Mo","768 Mo"},
+        new[]{"Automatique","Désactivée","256 Mo","512 Mo","768 Mo","1 024 Mo"}
+    };
+    public static readonly int[] Defaults={2,2,2,0,0,0};
+    public static bool Show(int id,bool settings) {
+        if(id==16 || id==18 || id==19 || id==6 || id==7 || id==11)return true;
+        return settings==(id==17 || (id>=8 && id<=10) || id>=20);
+    }
+    public static void Layout(Graphics g,bool path,bool busy,bool error,string message,int progress,int tick,bool settings=false,bool shadow=true,string summary="1080p   /   DLSS ×2   /   87,5 %   /   Lecture adaptative") {
         Quality(g);
         Fill(g,Bg,0,144,W,H-144);
-        Label(g,"Dossier du jeu",30,156,430,31,16,Text,true);
-        Box(g,C(0x171d28),Stroke,30,194,518,45,8);
-        if (!path)Label(g,"Choisir le dossier contenant MicrosoftGame.config",44,194,493,45,14,Dim);
-        Label(g,"Génération d’images",30,246,460,34,16,Text,true);
-        Label(g,"Options de jeu et diagnostic",30,401,480,32,16,Text,true);
-        Label(g,"La mesure GPU détaillée réduit les performances. Active-la uniquement pour un diagnostic.",30,474,655,26,13,Note);
+        var title=shadow?"Shadow PC Power":"Profil personnalisé";
+        if(settings){
+            Box(g,C(0x15272d),C(0x375661),30,204,654,76,10);
+            Label(g,title,48,212,325,30,18,Mint,true);
+            Label(g,"1080p, DLSS ×2 et lectures adaptatives",48,242,331,25,14,Note);
+            for(int i=0;i<6;i++) {
+                var rect=Buttons[20+i];
+                Label(g,Names[20+i],rect.X,rect.Y-34,rect.Width,32,15,Text,true);
+            }
+            Label(g,"Les budgets mémoire sont plafonnés selon la RAM libre au lancement.",30,531,654,25,13,Note);
+            Line(g,Stroke,30,605,684,605);
+            Label(g,"Réduit les performances. Diagnostic uniquement.",281,617,402,33,13,C(0xffc399));
+            Label(g,message,30,655,654,36,14,error?C(0xff9385):Note);
+            Line(g,C(0x293141),30,755,684,755);
+            return;
+        }
+        Label(g,"Dossier du jeu",30,197,430,31,16,Text,true);
+        Box(g,C(0x171d28),Stroke,30,233,518,45,8);
+        if (!path)Label(g,"Choisir le dossier contenant MicrosoftGame.config",44,233,493,45,14,Dim);
+        Label(g,"Génération d’images",30,286,460,34,16,Text,true);
+        Label(g,"Affichage",30,443,351,32,16,Text,true);
+        Label(g,"Mod solo",472,443,210,32,16,Text,true);
+        Label(g,"F9   Performances Larp     /     F4   Caméra Menyoo",30,521,433,24,13,Note);
+        Label(g,"Pour une seule partie",472,521,211,24,13,Note);
+        Box(g,C(0x15272d),C(0x375661),30,559,654,73,9);
+        Label(g,title,48,565,370,28,16,Mint,true);
+        Label(g,"Modifiable dans Réglages",460,565,217,28,13,Note);
+        Label(g,summary,48,594,618,29,14,Text);
         if (busy) {
-            Fill(g,Stroke,30,512,654,3);
+            Fill(g,Stroke,30,644,654,3);
             int start=progress<0?(int)(256*(1+Math.Sin(tick/14.0))):0;
-            Fill(g,Mint,30+start,512,progress<0?142:6.54f*progress,3);
+            Fill(g,Mint,30+start,644,progress<0?142:6.54f*progress,3);
         }
         var color=error?C(0xff9385):busy?Mint:Note;
-        using (var br=new SolidBrush(color))g.FillEllipse(br,31,600,7,7);
-        Label(g,message,48,583,635,39,14,color);
-        Line(g,C(0x293141),30,623,684,623);
+        using (var br=new SolidBrush(color))g.FillEllipse(br,31,732,7,7);
+        Label(g,message,48,715,635,39,14,color);
+        Line(g,C(0x293141),30,755,684,755);
     }
-    public static void Button(Graphics g,int id,bool hover,bool focus,bool enabled,int mode,bool compat,bool busy,bool check=false) {
+    public static void Button(Graphics g,int id,bool hover,bool focus,bool enabled,int mode,bool compat,bool busy,bool check=false,int choice=0) {
         Quality(g);
         float w=Buttons[id].Width,h=Buttons[id].Height;
         var fg=enabled?Text:Dim; var elevated=hover&&enabled?C(0x283344):Panel;
-        if(id==1||id==2) {
+        if(id==17 || id==26) {
+            var color=enabled?(hover?C(0xa6fff0):Mint):Dim;
+            Box(g,color,color,1,1,w-2,h-2,9);
+            Label(g,Names[id],0,0,w,h,15,Deep,true,true);
+        } else if(id>=20) {
+            Box(g,elevated,hover?Mint:Stroke,1,1,w-2,h-2,8);
+            Label(g,Choices[id-20][choice],14,0,w-55,h,15,fg);
+            Line(g,Mint,w-29,17,w-23,23,2);Line(g,Mint,w-23,23,w-17,17,2);
+        } else if(id==1||id==2) {
             bool yes=mode==id+1;
             Box(g,yes?C(0x173333):elevated,yes?Mint:Stroke,1,1,w-2,h-2,10);
             using(var p=new Pen(yes?Mint:Dim,1.6f))g.DrawEllipse(p,17,26,16,16);
@@ -167,7 +217,16 @@ internal static class Skin {
             Box(g,compat?Mint:Panel,compat?Mint:Stroke,1,6,18,18,4);
             if(compat){ Line(g,Deep,5,15,9,19,2);Line(g,Deep,9,19,15,11,2); }
             Label(g,"Compatibilité avec MFG Unlocker (module tiers)",30,0,w-32,h,14,hover&&enabled?Mint:fg);
-        } else if(id>=8 && id<=10){
+        } else if(id==12 || id==13 || id==18 || id==19){
+            Box(g,check?C(0x173333):elevated,check?Mint:Stroke,1,1,w-2,h-2,8);
+            Label(g,Names[id],0,0,w,h,15,check?Mint:fg,true,true);
+        } else if(id==16){
+            Box(g,hover&&enabled?C(0x23504b):C(0x172b30),hover&&enabled?Mint:C(0x375661),1,1,w-2,h-2,8);
+            var col=enabled?Mint:Dim;
+            using(var pen=new Pen(col,1.65f))g.DrawArc(pen,15,11,14,14,-30,300);
+            Line(g,col,20,8,24,11,1.6f);Line(g,col,24,11,20,15,1.6f);
+            Label(g,Names[id],38,0,w-46,h,14,col,true,true);
+        } else if((id>=8 && id<=10)||id==14||id==15){
             Box(g,check?Mint:Panel,check?Mint:Stroke,1,7,18,18,4);
             if(check){Line(g,Deep,5,16,9,20,2);Line(g,Deep,9,20,15,12,2);}
             Label(g,Names[id],28,0,w-28,h,14,hover&&enabled?Mint:fg);
